@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -90,9 +91,9 @@ class TetherAccessibilityService : AccessibilityService() {
             customWifiKeywords,
             AccessibilityNodeMatcher.DEFAULT_WIFI_DIALOG_KEYWORDS
         )
-        val qsInternetKeywords = AccessibilityNodeMatcher.buildKeywords(
+        val qsWifiOrInternetKeywords = AccessibilityNodeMatcher.buildKeywords(
             customWifiKeywords,
-            listOf("インターネット", "Internet", "Wi-Fi")
+            listOf("Wi-Fi", "インターネット", "Internet")
         )
         val hotspotKeywords = AccessibilityNodeMatcher.buildKeywords(
             customHotspotKeywords,
@@ -124,7 +125,7 @@ class TetherAccessibilityService : AccessibilityService() {
 
                 when (step) {
                     is QuickSettingsBatchStep.ToggleWifi -> {
-                        // 前のステップで2ページ目以降へ移動していた場合、1ページ目へ戻してからインターネットタイルを探す
+                        // 前のステップで2ページ目以降へ移動していた場合、1ページ目へ戻してから探す
                         if (currentPageOffset > 0) {
                             repeat(currentPageOffset) {
                                 performSwipe(0.15f, 0.32f, 0.85f, 0.32f, 240L)
@@ -133,43 +134,15 @@ class TetherAccessibilityService : AccessibilityService() {
                             currentPageOffset = 0
                         }
 
-                        val (tapped, swipedPages) = clickQuickSettingsNodeWithOffset(
-                            keywords = qsInternetKeywords,
-                            excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS,
-                            isLockScreen = isLockScreen
+                        val (wifiRes, swipedPages) = toggleWifiFromOpenQuickSettings(
+                            desiredEnabled = step.desiredEnabled,
+                            qsKeywords = qsWifiOrInternetKeywords,
+                            wifiDialogKeywords = wifiDialogKeywords,
+                            isLockScreen = isLockScreen,
+                            verifyState = step.verifyState
                         )
                         currentPageOffset += swipedPages
-
-                        if (!tapped) {
-                            val diag = logQuickSettingsDiagnostics("バッチWi-Fi/インターネット探索失敗")
-                            results[index] = ActionResult.Failed(
-                                "クイック設定にインターネット/Wi-Fiタイルが見つかりません ($diag)"
-                            )
-                            continue
-                        }
-
-                        delay(750L)
-                        if (step.verifyState() == step.desiredEnabled) {
-                            results[index] = ActionResult.Success("クイック設定でWi-Fi切替完了")
-                            continue
-                        }
-
-                        val dialogRes = executeSettingsToggleLoop(
-                            desiredEnabled = step.desiredEnabled,
-                            keywords = wifiDialogKeywords,
-                            excludedKeywords = AccessibilityNodeMatcher.WIFI_DIALOG_EXCLUDED_KEYWORDS,
-                            allowGenericSingleSwitch = true,
-                            maxNavSteps = 1,
-                            strictStateVerification = isLockScreen,
-                            verifyState = step.verifyState,
-                            targetName = "Wi-Fi"
-                        )
-                        // インターネットダイアログのみ閉じる（クイック設定パネル自体は開いたまま維持！）
-                        if (!clickDoneButtonIfPresent()) {
-                            performGlobalAction(GLOBAL_ACTION_BACK)
-                        }
-                        delay(450L)
-                        results[index] = dialogRes
+                        results[index] = wifiRes
                     }
 
                     is QuickSettingsBatchStep.ToggleHotspot -> {
@@ -248,50 +221,21 @@ class TetherAccessibilityService : AccessibilityService() {
 
                 AccessibilityOperationStyle.QUICK_SETTINGS -> {
                     openQuickSettingsPanel(isLockScreen)
-
-                    // Pixel 9a のクイック設定では「インターネット」タイルをタップすると Wi-Fi トグル付きダイアログが開く
                     val qsKeywords = AccessibilityNodeMatcher.buildKeywords(
                         customKeywords,
-                        listOf("インターネット", "Internet", "Wi-Fi")
+                        listOf("Wi-Fi", "インターネット", "Internet")
                     )
-                    val tapTile = clickQuickSettingsNode(
-                        keywords = qsKeywords,
-                        excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS,
-                        isLockScreen = isLockScreen
-                    )
-                    if (!tapTile) {
-                        val diag = logQuickSettingsDiagnostics("Wi-Fi/インターネット探索失敗")
-                        return@runWithSessionLock ActionResult.Failed(
-                            "クイック設定にインターネット/Wi-Fiタイルが見つかりません ($diag)"
-                        )
-                    }
-                    delay(750L)
-
-                    // もし単独の Wi-Fi タイルで直接切り替わった場合はここで完了
-                    if (verifyState() == desiredEnabled) {
-                        return@runWithSessionLock ActionResult.Success("クイック設定でWi-Fi切替完了")
-                    }
-
                     val wifiDialogKeywords = AccessibilityNodeMatcher.buildKeywords(
                         customKeywords,
                         AccessibilityNodeMatcher.DEFAULT_WIFI_DIALOG_KEYWORDS
                     )
-                    val res = executeSettingsToggleLoop(
+                    toggleWifiFromOpenQuickSettings(
                         desiredEnabled = desiredEnabled,
-                        keywords = wifiDialogKeywords,
-                        excludedKeywords = AccessibilityNodeMatcher.WIFI_DIALOG_EXCLUDED_KEYWORDS,
-                        allowGenericSingleSwitch = true,
-                        maxNavSteps = 1,
-                        strictStateVerification = isLockScreen,
-                        verifyState = verifyState,
-                        targetName = "Wi-Fi"
-                    )
-                    // インターネットダイアログを閉じる（「完了 / Done」または BACK）
-                    if (!clickDoneButtonIfPresent()) {
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                    }
-                    delay(250L)
-                    res
+                        qsKeywords = qsKeywords,
+                        wifiDialogKeywords = wifiDialogKeywords,
+                        isLockScreen = isLockScreen,
+                        verifyState = verifyState
+                    ).first
                 }
             }
         }
@@ -623,17 +567,143 @@ class TetherAccessibilityService : AccessibilityService() {
         }
     }
 
-    private suspend fun clickQuickSettingsNode(
-        keywords: List<String>,
-        excludedKeywords: List<String> = emptyList(),
-        isLockScreen: Boolean
-    ): Boolean = clickQuickSettingsNodeWithOffset(keywords, excludedKeywords, isLockScreen).first
+    /**
+     * 既に開いているクイック設定パネルから Wi-Fi を切り替える。
+     * - Android 16 の独立 2x1 デュアルターゲット Wi-Fi タイル:
+     *   ① タイル内のトグル子要素（ON/OFF/isCheckable）をクリック
+     *   ② 未変化ならタイル左端アイコン領域を物理ジェスチャータップ（ワンタップ直接トグル）
+     * - 従来の「インターネット」タイルやダイアログが開いた場合:
+     *   ③ インターネットダイアログ内の Wi-Fi スイッチを切替 → ダイアログのみ閉じる
+     */
+    private suspend fun toggleWifiFromOpenQuickSettings(
+        desiredEnabled: Boolean,
+        qsKeywords: List<String>,
+        wifiDialogKeywords: List<String>,
+        isLockScreen: Boolean,
+        verifyState: () -> Boolean
+    ): Pair<ActionResult, Int> {
+        val (foundNode, label, swipedPages) = findQuickSettingsNodeWithOffset(
+            keywords = qsKeywords,
+            excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS,
+            isLockScreen = isLockScreen
+        )
+        if (foundNode == null) {
+            val diag = logQuickSettingsDiagnostics("Wi-Fi/インターネットタイル探索失敗")
+            return ActionResult.Failed("クイック設定にWi-Fi/インターネットタイルが見つかりません ($diag)") to swipedPages
+        }
 
-    private suspend fun clickQuickSettingsNodeWithOffset(
+        val bounds = Rect().also { foundNode.getBoundsInScreen(it) }
+        val isDedicatedWifiTile = AccessibilityNodeMatcher.normalizeForMatch(label).contains("wi-fi") &&
+            !AccessibilityNodeMatcher.normalizeForMatch(label).contains("インターネット") &&
+            !AccessibilityNodeMatcher.normalizeForMatch(label).contains("internet")
+
+        logInfo("QS Wi-Fiタイル検出: [$label] bounds=$bounds dedicated=$isDedicatedWifiTile")
+
+        if (isDedicatedWifiTile) {
+            // 1. まずタイル内の左トグル子要素（ON/OFF/Switch/isCheckable）を探してクリック
+            val toggleChild = findDirectToggleChild(foundNode)
+            if (toggleChild != null) {
+                val childBounds = Rect().also { toggleChild.getBoundsInScreen(it) }
+                logInfo("QS独立Wi-Fiトグル子要素タップ: desc=${toggleChild.contentDescription} text=${toggleChild.text} bounds=$childBounds")
+                if (toggleChild.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    if (waitForState(verifyState, desiredEnabled, attempts = 5, intervalMs = 450L)) {
+                        return ActionResult.Success("クイック設定Wi-Fiタイル切替成功 ($label)") to swipedPages
+                    }
+                }
+            }
+
+            // 2. Android 16 2x1 デュアルターゲットタイルは左端アイコン領域の物理タップで直接 ON/OFF トグルする
+            if (!bounds.isEmpty) {
+                val tapX = minOf(bounds.left + bounds.height() * 0.5f, bounds.exactCenterX())
+                val tapY = bounds.exactCenterY()
+                logInfo("QS独立Wi-Fi左アイコン領域を物理タップ: x=${tapX.toInt()}, y=${tapY.toInt()}")
+                performTap(tapX, tapY)
+                if (waitForState(verifyState, desiredEnabled, attempts = 6, intervalMs = 450L)) {
+                    return ActionResult.Success("クイック設定Wi-Fi直接タップ切替成功 ($label)") to swipedPages
+                }
+            }
+
+            // 3. もし左タップで変わらず、タイル全体クリックでダイアログが開く機種ならそれを試行
+            if (clickNodeOrParent(foundNode)) {
+                if (waitForState(verifyState, desiredEnabled, attempts = 4, intervalMs = 450L)) {
+                    return ActionResult.Success("クイック設定Wi-Fiタイル切替成功 ($label)") to swipedPages
+                }
+            }
+        } else {
+            // 従来の統合「インターネット」タイル: タップしてダイアログを開く
+            logInfo("QSインターネットタイルタップ: [$label]")
+            clickNodeOrParent(foundNode)
+            delay(750L)
+            if (verifyState() == desiredEnabled) {
+                return ActionResult.Success("クイック設定でWi-Fi切替完了") to swipedPages
+            }
+        }
+
+        // ダイアログが開いている場合はダイアログ内の Wi-Fi スイッチを切替
+        val dialogRes = executeSettingsToggleLoop(
+            desiredEnabled = desiredEnabled,
+            keywords = wifiDialogKeywords,
+            excludedKeywords = AccessibilityNodeMatcher.WIFI_DIALOG_EXCLUDED_KEYWORDS,
+            allowGenericSingleSwitch = true,
+            maxNavSteps = 1,
+            strictStateVerification = isLockScreen,
+            verifyState = verifyState,
+            targetName = "Wi-Fi"
+        )
+        // インターネットダイアログが開いていた場合のみ閉じる（QSパネルが開いたままなら閉じない）
+        if (clickDoneButtonIfPresent()) {
+            delay(350L)
+        } else if (dialogRes is ActionResult.Success && !isDedicatedWifiTile) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            delay(350L)
+        }
+        return dialogRes to swipedPages
+    }
+
+    private fun findDirectToggleChild(tileNode: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val candidates = mutableListOf<AccessibilityNodeInfo>()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 4) return
+            if (depth > 0) {
+                val desc = n.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+                val text = n.text?.toString()?.trim()?.lowercase().orEmpty()
+                val isStateLabel = desc == "on" || desc == "off" || desc == "オン" || desc == "オフ" ||
+                    text == "on" || text == "off" || text == "オン" || text == "オフ"
+                if (n.isClickable && (n.isCheckable || isStateLabel)) {
+                    candidates += n
+                }
+            }
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { walk(it, depth + 1) }
+            }
+        }
+        walk(tileNode, 0)
+        // 複数ある場合は最も左側にある子要素（デュアルターゲットのアイコン側）を優先
+        return candidates.minByOrNull { child ->
+            val r = Rect()
+            child.getBoundsInScreen(r)
+            r.left
+        }
+    }
+
+    private suspend fun waitForState(
+        verifyState: () -> Boolean,
+        desiredEnabled: Boolean,
+        attempts: Int,
+        intervalMs: Long
+    ): Boolean {
+        repeat(attempts) {
+            delay(intervalMs)
+            if (verifyState() == desiredEnabled) return true
+        }
+        return false
+    }
+
+    private suspend fun findQuickSettingsNodeWithOffset(
         keywords: List<String>,
         excludedKeywords: List<String> = emptyList(),
         isLockScreen: Boolean
-    ): Pair<Boolean, Int> {
+    ): Triple<AccessibilityNodeInfo?, String, Int> {
         var step = 0
         var swipedPages = 0
         while (step <= 2) {
@@ -650,9 +720,8 @@ class TetherAccessibilityService : AccessibilityService() {
                     if (found != null) {
                         val (targetId, label) = found
                         val node = nodeMap[targetId]
-                        if (node != null && clickNodeOrParent(node)) {
-                            logInfo("QSタイルタップ: [$label]")
-                            return true to swipedPages
+                        if (node != null) {
+                            return Triple(node, label, swipedPages)
                         }
                     }
                 }
@@ -666,7 +735,7 @@ class TetherAccessibilityService : AccessibilityService() {
                 }
 
                 1 -> {
-                    logInfo("QS 次ページへ左スワイプしてインターネットタイルを探索 (lockScreen=$isLockScreen)")
+                    logInfo("QS 次ページへ左スワイプしてWi-Fi/インターネットタイルを探索 (lockScreen=$isLockScreen)")
                     performSwipe(0.85f, 0.32f, 0.15f, 0.32f, 260L)
                     swipedPages++
                     delay(500L)
@@ -674,7 +743,29 @@ class TetherAccessibilityService : AccessibilityService() {
             }
             step++
         }
-        return false to swipedPages
+        return Triple(null, "", swipedPages)
+    }
+
+    private suspend fun performTap(x: Float, y: Float, durationMs: Long = 60L): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val deferred = CompletableDeferred<Boolean>()
+        val dispatched = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    if (!deferred.isCompleted) deferred.complete(true)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    if (!deferred.isCompleted) deferred.complete(false)
+                }
+            },
+            null
+        )
+        if (!dispatched) return false
+        return withTimeoutOrNull(durationMs + 1500L) { deferred.await() } ?: false
     }
 
     private fun logQuickSettingsDiagnostics(reason: String): String {
