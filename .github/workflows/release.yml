@@ -1,0 +1,144 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Test, Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION_NAME="${TAG#v}"
+          if [[ "${VERSION_NAME}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          else
+            VERSION_CODE="${{ github.run_number }}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "code=${VERSION_CODE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests & Lint (required gate)
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug
+
+      - name: Check signing secrets & build APK
+        id: build
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          VERSION="${{ steps.version.outputs.name }}"
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+            export ANDROID_KEYSTORE_PATH="${KEYSTORE_FILE}"
+
+            ./gradlew --no-daemon assembleRelease
+            APK_NAME="bt-auto-tether-v${VERSION}-release.apk"
+            cp app/build/outputs/apk/release/app-release.apk "release-artifacts/${APK_NAME}"
+            rm -f "${KEYSTORE_FILE}"
+            echo "signed=true" >> "${GITHUB_OUTPUT}"
+            echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::warning::Release signing secrets are not configured. Falling back to Debug APK."
+            ./gradlew --no-daemon assembleDebug
+            APK_NAME="bt-auto-tether-v${VERSION}-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "release-artifacts/${APK_NAME}"
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+            echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          fi
+
+          (cd release-artifacts && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Prepare release notes
+        id: notes
+        shell: bash
+        run: |
+          SIGNED="${{ steps.build.outputs.signed }}"
+          APK_NAME="${{ steps.build.outputs.apk_name }}"
+          {
+            echo "## BTAutoTether ${{ steps.version.outputs.tag }}"
+            echo ""
+            echo "- **APK**: \`${APK_NAME}\`"
+            echo "- **Version Code**: \`${{ steps.version.outputs.code }}\`"
+            if [[ "${SIGNED}" == "true" ]]; then
+              echo "- **Signing**: Release signed"
+            else
+              echo "- **Signing**: Debug signed (fallback — configure GitHub Secrets for Release signing)"
+            fi
+            echo ""
+            echo "### SHA-256"
+            echo '```'
+            cat release-artifacts/SHA256SUMS.txt
+            echo '```'
+          } > release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: BTAutoTether ${{ steps.version.outputs.tag }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease || contains(steps.version.outputs.tag, '-') }}
+          files: |
+            release-artifacts/*.apk
+            release-artifacts/SHA256SUMS.txt
