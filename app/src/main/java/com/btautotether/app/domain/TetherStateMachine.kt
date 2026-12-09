@@ -309,7 +309,7 @@ class TetherStateMachine(
         cancelTimers()
         val settings = host.currentSettings()
         host.logInfo(TAG, "手動テスト: テザリング停止 & Wi-Fi復元を実行")
-        executeDisconnectNow(settings, forceRestoreWifiIfSnapshotMissing = false)
+        executeDisconnectNow(settings, forceRestoreWifiIfSnapshotMissing = true)
     }
 
     fun shutdown() {
@@ -458,6 +458,12 @@ class TetherStateMachine(
             val shouldDisableTether = settings.disableTetheringOnDisconnect
             val shouldRestoreWifi = settings.restoreWifiOnDisconnect &&
                 if (snapshot.active) snapshot.wifiWasEnabledBeforeTrigger else forceRestoreWifiIfSnapshotMissing
+
+            host.logInfo(
+                TAG,
+                "切断シーケンス判定: tetherOff=$shouldDisableTether, restoreWifi=$shouldRestoreWifi " +
+                    "(snapshotActive=${snapshot.active}, beforeWifiOn=${snapshot.wifiWasEnabledBeforeTrigger})"
+            )
 
             if (!shouldDisableTether && !shouldRestoreWifi) {
                 host.clearSnapshot()

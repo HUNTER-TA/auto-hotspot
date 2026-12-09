@@ -161,6 +161,26 @@ class BTAutoTetherApp : Application() {
             val tetherType = currentSettings.tetheringType
 
             var usedBackend = backendRouter.resolveBackendType(pref, caps)
+
+            // ユーザー補助 + クイック設定（またはロック画面）の場合は1回のパネル展開で連続完結
+            if (usedBackend == ResolvedBackendType.ACCESSIBILITY &&
+                accessibilityBackend.shouldUseQuickSettingsBatch(tetherType)
+            ) {
+                val (wifiRes, tetherRes) = accessibilityBackend.executeConnectQuickSettingsBatch(
+                    disableWifi = disableWifi,
+                    enableTethering = enableTethering,
+                    wifiToTetherDelayMs = wifiToTetherDelayMs
+                )
+                val deferred = wifiRes is ActionResult.DeferredUntilUnlock ||
+                    tetherRes is ActionResult.DeferredUntilUnlock
+                return SequenceExecutionResult(
+                    wifiResult = wifiRes,
+                    tetheringResult = tetherRes,
+                    usedBackend = ResolvedBackendType.ACCESSIBILITY,
+                    deferredUntilUnlock = deferred
+                )
+            }
+
             var wifiRes: ActionResult? = null
             var tetherRes: ActionResult? = null
 
@@ -224,6 +244,25 @@ class BTAutoTetherApp : Application() {
             val tetherType = currentSettings.tetheringType
 
             var usedBackend = backendRouter.resolveBackendType(pref, caps)
+
+            // ユーザー補助 + クイック設定（またはロック画面）の場合は1回のパネル展開で連続完結
+            if (usedBackend == ResolvedBackendType.ACCESSIBILITY &&
+                accessibilityBackend.shouldUseQuickSettingsBatch(tetherType)
+            ) {
+                val (wifiRes, tetherRes) = accessibilityBackend.executeDisconnectQuickSettingsBatch(
+                    disableTethering = disableTethering,
+                    restoreWifi = restoreWifi
+                )
+                val deferred = wifiRes is ActionResult.DeferredUntilUnlock ||
+                    tetherRes is ActionResult.DeferredUntilUnlock
+                return SequenceExecutionResult(
+                    wifiResult = wifiRes,
+                    tetheringResult = tetherRes,
+                    usedBackend = ResolvedBackendType.ACCESSIBILITY,
+                    deferredUntilUnlock = deferred
+                )
+            }
+
             var tetherRes: ActionResult? = null
             var wifiRes: ActionResult? = null
 

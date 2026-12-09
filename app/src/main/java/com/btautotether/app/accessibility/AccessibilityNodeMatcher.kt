@@ -82,6 +82,22 @@ object AccessibilityNodeMatcher {
         "Internet"
     )
 
+    // インターネットダイアログ（QSの「インターネット」タップ後）内の Wi-Fi スイッチ専用
+    val DEFAULT_WIFI_DIALOG_KEYWORDS = listOf(
+        "Wi-Fi を使用",
+        "Use Wi-Fi",
+        "Wi-Fi"
+    )
+
+    val WIFI_DIALOG_EXCLUDED_KEYWORDS = listOf(
+        "モバイル",
+        "Mobile",
+        "SIM",
+        "アクセスポイント",
+        "Hotspot",
+        "テザリング"
+    )
+
     private val ON_STATE_TOKENS = listOf("オン", "on", "有効", "接続済み", "active", "enabled", "connected")
     private val OFF_STATE_TOKENS = listOf("オフ", "off", "無効", "未接続", "inactive", "disabled", "disconnected")
 
@@ -221,6 +237,23 @@ object AccessibilityNodeMatcher {
             return MatchDecision.AlreadyInTargetState(label)
         }
         return MatchDecision.ClickToggle(node.nodeId, label)
+    }
+
+    /**
+     * クイック設定の「インターネット」タイルなど、現在状態に関わらず開くためにタップするタイル ID を取得する。
+     */
+    fun findQuickSettingsTileNodeId(
+        root: UiNodeSnapshot,
+        keywords: List<String>,
+        excludedKeywords: List<String> = emptyList()
+    ): Int? {
+        for (keyword in keywords) {
+            val tileContainer = findDeepestClickableContainingKeyword(root, keyword, excludedKeywords)
+            if (tileContainer != null) return tileContainer.nodeId
+        }
+        val candidates = mutableListOf<Pair<UiNodeSnapshot, String>>()
+        collectMatchingNodes(root, keywords, excludedKeywords, candidates)
+        return candidates.firstOrNull { (node, _) -> node.isEnabled }?.first?.nodeId
     }
 
     /**

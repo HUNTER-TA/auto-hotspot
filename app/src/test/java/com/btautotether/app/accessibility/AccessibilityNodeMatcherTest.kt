@@ -249,4 +249,53 @@ class AccessibilityNodeMatcherTest {
         )
         assertTrue(alreadyOff is MatchDecision.AlreadyInTargetState)
     }
+
+    @Test
+    fun enablesWifiInPixelInternetDialogWithoutTouchingMobileDataSwitch() {
+        // Pixel のクイック設定「インターネット」タップ後に開く InternetDialog 構造を再現
+        val internetDialog = UiNodeSnapshot(
+            nodeId = 1,
+            children = listOf(
+                UiNodeSnapshot(nodeId = 2, text = "インターネット"),
+                UiNodeSnapshot(
+                    nodeId = 10,
+                    isClickable = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 11, text = "モバイルデータ"),
+                        UiNodeSnapshot(
+                            nodeId = 12,
+                            className = "android.widget.Switch",
+                            isCheckable = true,
+                            isChecked = true,
+                            isClickable = true
+                        )
+                    )
+                ),
+                UiNodeSnapshot(
+                    nodeId = 20,
+                    isClickable = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 21, text = "Wi\u2011Fi"),
+                        UiNodeSnapshot(
+                            nodeId = 22,
+                            className = "android.widget.Switch",
+                            isCheckable = true,
+                            isChecked = false,
+                            isClickable = true
+                        )
+                    )
+                )
+            )
+        )
+
+        val turnWifiOn = AccessibilityNodeMatcher.matchSettingsToggle(
+            root = internetDialog,
+            desiredEnabled = true,
+            keywords = AccessibilityNodeMatcher.DEFAULT_WIFI_DIALOG_KEYWORDS,
+            excludedKeywords = AccessibilityNodeMatcher.WIFI_DIALOG_EXCLUDED_KEYWORDS,
+            allowGenericSingleSwitch = true
+        )
+        assertTrue(turnWifiOn is MatchDecision.ClickToggle)
+        assertEquals(22, (turnWifiOn as MatchDecision.ClickToggle).targetNodeId)
+    }
 }
