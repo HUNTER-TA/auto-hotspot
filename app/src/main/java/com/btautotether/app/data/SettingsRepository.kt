@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.btautotether.app.domain.AccessibilityOperationStyle
 import com.btautotether.app.domain.ControlModePreference
+import com.btautotether.app.domain.TetheringType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +62,10 @@ class SettingsRepository(context: Context) {
         val style = runCatching { AccessibilityOperationStyle.valueOf(styleName ?: "") }
             .getOrDefault(AccessibilityOperationStyle.SETTINGS_SCREEN)
 
+        val tetherTypeName = prefs.getString(KEY_TETHERING_TYPE, TetheringType.WIFI_HOTSPOT.name)
+        val tetherType = runCatching { TetheringType.valueOf(tetherTypeName ?: "") }
+            .getOrDefault(TetheringType.WIFI_HOTSPOT)
+
         val addresses = prefs.getStringSet(KEY_TARGET_ADDRESSES, emptySet())
             ?.map { it.trim().uppercase() }
             ?.filter { it.isNotEmpty() }
@@ -72,6 +77,7 @@ class SettingsRepository(context: Context) {
             paused = prefs.getBoolean(KEY_PAUSED, false),
             targetDeviceAddresses = addresses,
             modePreference = mode,
+            tetheringType = tetherType,
             disableWifiOnConnect = prefs.getBoolean(KEY_DISABLE_WIFI_ON_CONNECT, true),
             enableTetheringOnConnect = prefs.getBoolean(KEY_ENABLE_TETHER_ON_CONNECT, true),
             connectDebounceSec = prefs.getInt(KEY_CONNECT_DEBOUNCE_SEC, 2).coerceIn(0, 60),
@@ -94,6 +100,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_PAUSED, s.paused)
             .putStringSet(KEY_TARGET_ADDRESSES, s.normalizedTargets())
             .putString(KEY_MODE_PREFERENCE, s.modePreference.name)
+            .putString(KEY_TETHERING_TYPE, s.tetheringType.name)
             .putBoolean(KEY_DISABLE_WIFI_ON_CONNECT, s.disableWifiOnConnect)
             .putBoolean(KEY_ENABLE_TETHER_ON_CONNECT, s.enableTetheringOnConnect)
             .putInt(KEY_CONNECT_DEBOUNCE_SEC, s.connectDebounceSec.coerceIn(0, 60))
@@ -124,6 +131,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_PAUSED = "paused"
         private const val KEY_TARGET_ADDRESSES = "target_addresses"
         private const val KEY_MODE_PREFERENCE = "mode_preference"
+        private const val KEY_TETHERING_TYPE = "tethering_type"
         private const val KEY_DISABLE_WIFI_ON_CONNECT = "disable_wifi_on_connect"
         private const val KEY_ENABLE_TETHER_ON_CONNECT = "enable_tether_on_connect"
         private const val KEY_CONNECT_DEBOUNCE_SEC = "connect_debounce_sec"

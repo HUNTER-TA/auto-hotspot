@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.btautotether.app.BTAutoTetherApp
 import com.btautotether.app.domain.AccessibilityOperationStyle
 import com.btautotether.app.domain.ActionResult
+import com.btautotether.app.domain.TetheringType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -126,7 +127,8 @@ class TetherAccessibilityService : AccessibilityService() {
         }
     }
 
-    suspend fun performHotspotToggle(
+    suspend fun performTetheringToggle(
+        tetheringType: TetheringType,
         desiredEnabled: Boolean,
         style: AccessibilityOperationStyle,
         customKeywords: List<String>,
@@ -134,30 +136,46 @@ class TetherAccessibilityService : AccessibilityService() {
         returnHomeAfter: Boolean,
         verifyState: () -> Boolean
     ): ActionResult = actionMutex.withLock {
-        val keywords = AccessibilityNodeMatcher.buildKeywords(
-            customKeywords,
-            AccessibilityNodeMatcher.DEFAULT_HOTSPOT_KEYWORDS
-        )
+        val (keywords, excludedKeywords) = when (tetheringType) {
+            TetheringType.WIFI_HOTSPOT -> AccessibilityNodeMatcher.buildKeywords(
+                customKeywords,
+                AccessibilityNodeMatcher.DEFAULT_HOTSPOT_KEYWORDS
+            ) to AccessibilityNodeMatcher.WIFI_HOTSPOT_EXCLUDED_KEYWORDS
+
+            TetheringType.BLUETOOTH -> AccessibilityNodeMatcher.buildKeywords(
+                customKeywords,
+                AccessibilityNodeMatcher.DEFAULT_BT_TETHER_KEYWORDS
+            ) to AccessibilityNodeMatcher.BT_TETHER_EXCLUDED_KEYWORDS
+        }
+
+        // クイック設定には通常 Bluetooth テザリングタイルが無いため、BTテザリングは設定画面を使用
+        val effectiveStyle = if (tetheringType == TetheringType.BLUETOOTH) {
+            AccessibilityOperationStyle.SETTINGS_SCREEN
+        } else {
+            style
+        }
+
         return runWithSessionLock(
             isLockScreen = isLockScreen,
-            isQuickSettings = style == AccessibilityOperationStyle.QUICK_SETTINGS,
+            isQuickSettings = effectiveStyle == AccessibilityOperationStyle.QUICK_SETTINGS,
             returnHomeAfter = returnHomeAfter
         ) {
             if (verifyState() == desiredEnabled) {
-                return@runWithSessionLock ActionResult.Success("既に目標状態 (テザリング=${desiredEnabled})")
+                return@runWithSessionLock ActionResult.Success("既に目標状態 (${tetheringType.shortLabel}=${desiredEnabled})")
             }
 
-            when (style) {
+            when (effectiveStyle) {
                 AccessibilityOperationStyle.SETTINGS_SCREEN -> {
                     openTetherSettingsScreen()
                     executeSettingsToggleLoop(
                         desiredEnabled = desiredEnabled,
                         keywords = keywords,
+                        excludedKeywords = excludedKeywords,
                         allowGenericSingleSwitch = false,
-                        maxNavSteps = 3,
+                        maxNavSteps = if (tetheringType == TetheringType.WIFI_HOTSPOT) 3 else 1,
                         strictStateVerification = isLockScreen,
                         verifyState = verifyState,
-                        targetName = "Wi-Fiテザリング"
+                        targetName = tetheringType.displayName
                     )
                 }
 
@@ -167,6 +185,7 @@ class TetherAccessibilityService : AccessibilityService() {
                     executeQuickSettingsToggleLoop(
                         desiredEnabled = desiredEnabled,
                         keywords = keywords,
+                        excludedKeywords = excludedKeywords,
                         strictStateVerification = isLockScreen,
                         verifyState = verifyState
                     )
@@ -216,6 +235,7 @@ class TetherAccessibilityService : AccessibilityService() {
     private suspend fun executeSettingsToggleLoop(
         desiredEnabled: Boolean,
         keywords: List<String>,
+        excludedKeywords: List<String> = emptyList(),
         allowGenericSingleSwitch: Boolean,
         maxNavSteps: Int,
         strictStateVerification: Boolean,
@@ -240,6 +260,7 @@ class TetherAccessibilityService : AccessibilityService() {
                     root = snapshot,
                     desiredEnabled = desiredEnabled,
                     keywords = keywords,
+                    excludedKeywords = excludedKeywords,
                     allowGenericSingleSwitch = allowGenericSingleSwitch
                 )
 
@@ -293,6 +314,7 @@ class TetherAccessibilityService : AccessibilityService() {
     private suspend fun executeQuickSettingsToggleLoop(
         desiredEnabled: Boolean,
         keywords: List<String>,
+        excludedKeywords: List<String> = emptyList(),
         strictStateVerification: Boolean,
         verifyState: () -> Boolean
     ): ActionResult {
@@ -308,16 +330,24 @@ class TetherAccessibilityService : AccessibilityService() {
             for (rootInfo in roots) {
                 val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
                 val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
-                when (val decision = AccessibilityNodeMatcher.matchQuickSettingsTile(snapshot, desiredEnabled, keywords)) {
+                when (
+                    val decision = AccessibilityNodeMatcher.matchQuickSettingsTile(
+                        root = snapshot,
+                        desiredEnabled = desiredEnabled,
+                        keywords = keywords,
+                        excludedKeywords = excludedKeywords
+                    )
+                ) {
                     is MatchDecision.AlreadyInTargetState -> {
                         if (!strictStateVerification || verifyState() == desiredEnabled) {
                             return ActionResult.Success("クイック設定: 既に目標状態 (${decision.label})")
                         }
                         // 実状態とタイル推定が食い違う場合は念のためクリックを試行
                         val forceClick = AccessibilityNodeMatcher.matchQuickSettingsTile(
-                            snapshot,
-                            !desiredEnabled,
-                            keywords
+                            root = snapshot,
+                            desiredEnabled = !desiredEnabled,
+                            keywords = keywords,
+                            excludedKeywords = excludedKeywords
                         )
                         val node = (forceClick as? MatchDecision.ClickToggle)?.let { nodeMap[it.targetNodeId] }
                         if (node?.let { clickNodeOrParent(it) } == true) {

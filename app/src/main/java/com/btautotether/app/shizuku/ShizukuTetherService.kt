@@ -54,14 +54,15 @@ class ShizukuTetherService : IShizukuTetherService.Stub() {
         return if (res2.startsWith("OK:")) 0 else -1
     }
 
-    override fun setWifiTetheringEnabled(enabled: Boolean): Int {
-        val outcome = RootTetherHelper.invokeWifiTethering(
+    override fun setTetheringEnabled(tetheringType: Int, enabled: Boolean): Int {
+        val outcome = RootTetherHelper.invokeTethering(
+            tetheringType = tetheringType,
             enable = enabled,
             callerPkg = "com.android.shell"
         )
         if (outcome.first == 0) return 0
 
-        val subCmd = if (enabled) "start-tethering 0" else "stop-tethering 0"
+        val subCmd = if (enabled) "start-tethering $tetheringType" else "stop-tethering $tetheringType"
         val res1 = execShellCommand("cmd connectivity tethering $subCmd")
         if (res1.startsWith("OK:")) return 0
 

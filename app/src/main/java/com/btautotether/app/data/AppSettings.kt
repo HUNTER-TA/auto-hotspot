@@ -2,12 +2,14 @@ package com.btautotether.app.data
 
 import com.btautotether.app.domain.AccessibilityOperationStyle
 import com.btautotether.app.domain.ControlModePreference
+import com.btautotether.app.domain.TetheringType
 
 data class AppSettings(
     val monitoringEnabled: Boolean = true,
     val paused: Boolean = false,
     val targetDeviceAddresses: Set<String> = emptySet(),
     val modePreference: ControlModePreference = ControlModePreference.AUTO,
+    val tetheringType: TetheringType = TetheringType.WIFI_HOTSPOT,
 
     // 接続時アクション
     val disableWifiOnConnect: Boolean = true,

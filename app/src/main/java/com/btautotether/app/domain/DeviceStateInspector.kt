@@ -36,6 +36,11 @@ class DeviceStateInspector(private val context: Context) {
         return runCatching { wifiManager.isWifiEnabled }.getOrDefault(false)
     }
 
+    fun isTetheringEnabled(type: TetheringType): Boolean = when (type) {
+        TetheringType.WIFI_HOTSPOT -> isWifiTetheringEnabled()
+        TetheringType.BLUETOOTH -> isBluetoothTetheringEnabled()
+    }
+
     /**
      * 非Root端末でも動作する Wi-Fi ホットスポット稼働状態判定。
      * 1. WifiManager#getWifiApState() リフレクション（取得可能な場合）
@@ -48,7 +53,14 @@ class DeviceStateInspector(private val context: Context) {
             if (apStateFromWifi == 13 || apStateFromWifi == 12) return true
             if (apStateFromWifi == 11 || apStateFromWifi == 10) return false
         }
-        return hasActiveApNetworkInterface()
+        return hasActiveNetworkInterface(listOf("ap", "swlan", "wlan1", "wlan2", "softap"))
+    }
+
+    /**
+     * Bluetooth テザリング（PAN）の稼働状態判定。
+     */
+    fun isBluetoothTetheringEnabled(): Boolean {
+        return hasActiveNetworkInterface(listOf("bt-pan", "bnep"))
     }
 
     private fun queryWifiApStateViaReflection(): Int? {
@@ -61,15 +73,14 @@ class DeviceStateInspector(private val context: Context) {
         }.getOrNull()
     }
 
-    private fun hasActiveApNetworkInterface(): Boolean {
+    private fun hasActiveNetworkInterface(prefixes: List<String>): Boolean {
         return runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return false
-            val apPrefixes = listOf("ap", "swlan", "wlan1", "wlan2", "softap")
             while (interfaces.hasMoreElements()) {
                 val nif = interfaces.nextElement()
                 val name = nif.name?.lowercase() ?: continue
                 if (!nif.isUp || nif.isLoopback) continue
-                if (apPrefixes.none { name.startsWith(it) }) continue
+                if (prefixes.none { name.startsWith(it) }) continue
                 val addrs = nif.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()

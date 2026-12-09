@@ -22,18 +22,21 @@ import kotlin.system.exitProcess
 object RootTetherHelper {
 
     private const val TETHERING_WIFI = 0
+    private const val TETHERING_BLUETOOTH = 2
     private const val CONNECTIVITY_SCOPE_GLOBAL = 1
     private const val LISTENER_DESCRIPTOR = "android.net.IIntResultListener"
 
     @JvmStatic
     fun main(args: Array<String>) {
         if (args.isEmpty()) {
-            System.err.println("Usage: RootTetherHelper <start-wifi|stop-wifi>")
+            System.err.println("Usage: RootTetherHelper <start-wifi|stop-wifi|start-bt|stop-bt>")
             exitProcess(2)
         }
-        val enable = when (args[0]) {
-            "start-wifi" -> true
-            "stop-wifi" -> false
+        val (tetheringType, enable) = when (args[0]) {
+            "start-wifi" -> TETHERING_WIFI to true
+            "stop-wifi" -> TETHERING_WIFI to false
+            "start-bt" -> TETHERING_BLUETOOTH to true
+            "stop-bt" -> TETHERING_BLUETOOTH to false
             else -> {
                 System.err.println("Unknown command: ${args[0]}")
                 exitProcess(2)
@@ -47,7 +50,11 @@ object RootTetherHelper {
             }
         }
 
-        val outcome = invokeWifiTethering(enable = enable, callerPkg = "com.android.shell")
+        val outcome = invokeTethering(
+            tetheringType = tetheringType,
+            enable = enable,
+            callerPkg = "com.android.shell"
+        )
         if (outcome.first == 0) {
             println("OK:${outcome.second}")
             exitProcess(0)
@@ -59,9 +66,14 @@ object RootTetherHelper {
 
     /**
      * Root (app_process) および Shizuku UserService の双方から呼び出せる共通エントリポイント。
+     * @param tetheringType 0 = TETHERING_WIFI, 2 = TETHERING_BLUETOOTH
      * @return Pair(resultCode: 0で成功, detailMessage)
      */
-    fun invokeWifiTethering(enable: Boolean, callerPkg: String = "com.android.shell"): Pair<Int, String> {
+    fun invokeTethering(
+        tetheringType: Int,
+        enable: Boolean,
+        callerPkg: String = "com.android.shell"
+    ): Pair<Int, String> {
         exemptHiddenApis()
         return try {
             val serviceManagerClass = Class.forName("android.os.ServiceManager")
@@ -94,9 +106,9 @@ object RootTetherHelper {
                 ?: return -12 to "IIntResultListener.asInterface returned null"
 
             if (enable) {
-                invokeStartTethering(connector, callerPkg, listenerObj)
+                invokeStartTethering(connector, tetheringType, callerPkg, listenerObj)
             } else {
-                invokeStopTethering(connector, callerPkg, listenerObj)
+                invokeStopTethering(connector, tetheringType, callerPkg, listenerObj)
             }
 
             val completed = latch.await(8, TimeUnit.SECONDS)
@@ -116,10 +128,10 @@ object RootTetherHelper {
         }
     }
 
-    private fun invokeStartTethering(connector: Any, callerPkg: String, listenerObj: Any) {
+    private fun invokeStartTethering(connector: Any, tetheringType: Int, callerPkg: String, listenerObj: Any) {
         val parcelClass = Class.forName("android.net.TetheringRequestParcel")
         val parcel = parcelClass.getDeclaredConstructor().newInstance()
-        setFieldIfPresent(parcel, "tetheringType", TETHERING_WIFI)
+        setFieldIfPresent(parcel, "tetheringType", tetheringType)
         setFieldIfPresent(parcel, "exemptFromEntitlementCheck", true)
         setFieldIfPresent(parcel, "showProvisioningUi", false)
         setFieldIfPresent(parcel, "connectivityScope", CONNECTIVITY_SCOPE_GLOBAL)
@@ -135,14 +147,14 @@ object RootTetherHelper {
         }
     }
 
-    private fun invokeStopTethering(connector: Any, callerPkg: String, listenerObj: Any) {
+    private fun invokeStopTethering(connector: Any, tetheringType: Int, callerPkg: String, listenerObj: Any) {
         val methods = connector.javaClass.methods.filter { it.name == "stopTethering" }
         val fourArg = methods.firstOrNull { it.parameterTypes.size == 4 }
         val threeArg = methods.firstOrNull { it.parameterTypes.size == 3 }
 
         when {
-            fourArg != null -> fourArg.invoke(connector, TETHERING_WIFI, callerPkg, null, listenerObj)
-            threeArg != null -> threeArg.invoke(connector, TETHERING_WIFI, callerPkg, listenerObj)
+            fourArg != null -> fourArg.invoke(connector, tetheringType, callerPkg, null, listenerObj)
+            threeArg != null -> threeArg.invoke(connector, tetheringType, callerPkg, listenerObj)
             else -> throw NoSuchMethodException("No matching ITetheringConnector.stopTethering signature")
         }
     }

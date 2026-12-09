@@ -39,20 +39,42 @@ sealed class MatchDecision {
 
 object AccessibilityNodeMatcher {
 
+    // Wi-Fi アクセスポイント専用（「テザリング」単体は Bluetooth/USB テザリングへ誤爆するため含めない）
     val DEFAULT_HOTSPOT_KEYWORDS = listOf(
         "Wi-Fi アクセスポイントを使用",
         "Use Wi-Fi hotspot",
         "Wi-Fi アクセスポイント",
-        "Wi-Fiアクセスポイント",
         "Wi-Fi hotspot",
+        "アクセスポイントを使用",
         "アクセスポイント",
-        "Hotspot",
-        "テザリング"
+        "Hotspot"
+    )
+
+    // Wi-Fi アクセスポイント探索時に絶対に除外する他種別語句
+    val WIFI_HOTSPOT_EXCLUDED_KEYWORDS = listOf(
+        "Bluetooth",
+        "USB",
+        "イーサネット",
+        "Ethernet"
+    )
+
+    // Bluetooth テザリング専用
+    val DEFAULT_BT_TETHER_KEYWORDS = listOf(
+        "Bluetooth テザリング",
+        "Bluetooth tethering"
+    )
+
+    // Bluetooth テザリング探索時に絶対に除外する他種別語句
+    val BT_TETHER_EXCLUDED_KEYWORDS = listOf(
+        "Wi-Fi",
+        "WiFi",
+        "USB",
+        "イーサネット",
+        "Ethernet"
     )
 
     val DEFAULT_WIFI_KEYWORDS = listOf(
         "Wi-Fi を使用",
-        "Wi-Fiを使用",
         "Use Wi-Fi",
         "Wi-Fi",
         "インターネット",
@@ -62,30 +84,39 @@ object AccessibilityNodeMatcher {
     private val ON_STATE_TOKENS = listOf("オン", "on", "有効", "接続済み", "active", "enabled", "connected")
     private val OFF_STATE_TOKENS = listOf("オフ", "off", "無効", "未接続", "inactive", "disabled", "disconnected")
 
+    private val HYPHEN_REGEX = Regex("[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFF0D]")
+    private val WHITESPACE_REGEX = Regex("[\\s\\u00A0\\u3000]+")
+
+    /**
+     * Pixel 日本語 UI のノーブレークハイフン (U+2011: Wi‑Fi) や
+     * 全角/半角スペース有無の揺れを吸収するための正規化関数。
+     */
+    fun normalizeForMatch(raw: String): String {
+        return raw
+            .replace(HYPHEN_REGEX, "-")
+            .replace(WHITESPACE_REGEX, "")
+            .lowercase()
+    }
+
     fun buildKeywords(customKeywords: List<String>, defaults: List<String>): List<String> {
         return (customKeywords.map { it.trim() }.filter { it.isNotEmpty() } + defaults).distinct()
     }
 
     /**
      * 設定画面（TetherSettings / WifiTetherSettings / Wi-Fi設定パネル）向けの探索ロジック。
-     * 1. 優先キーワードに一致するノード、またはそのコンテナ内の Switch / Checkable ノードを探索。
-     * 2. トグル（Switch）が見つかれば現在状態を確認し、目標状態と同じなら AlreadyInTargetState を返す。
-     * 3. トグルが無いナビゲーション行（例: Pixelの「アクセスポイントとテザリング」内の「Wi-Fi アクセスポイント」行）なら
-     *    NavigateIntoSubscreen を返す。
      */
     fun matchSettingsToggle(
         root: UiNodeSnapshot,
         desiredEnabled: Boolean,
         keywords: List<String>,
+        excludedKeywords: List<String> = emptyList(),
         allowGenericSingleSwitch: Boolean = false
     ): MatchDecision {
-        // 優先キーワード順に、該当する最小の行・要素を厳密に特定する（別行の Switch と誤結合させない）
         for (keyword in keywords) {
-            val decision = matchSingleKeywordInSettings(root, desiredEnabled, keyword)
+            val decision = matchSingleKeywordInSettings(root, desiredEnabled, keyword, excludedKeywords)
             if (decision != null) return decision
         }
 
-        // パス最終: 設定パネルや専用画面で Switch が 1 つだけ存在する場合はそれを採用（例: Settings.Panel.ACTION_WIFI）
         if (allowGenericSingleSwitch) {
             val switches = collectCheckableSwitches(root)
             if (switches.size == 1) {
@@ -104,11 +135,15 @@ object AccessibilityNodeMatcher {
     private fun matchSingleKeywordInSettings(
         root: UiNodeSnapshot,
         desiredEnabled: Boolean,
-        keyword: String
+        keyword: String,
+        excludedKeywords: List<String>
     ): MatchDecision? {
         // 1. ノード自身がラベル一致かつ checkable（MainSwitchBar 等）
         val selfCheckable = dfsFind(root) { n ->
-            n.isCheckable && n.isEnabled && nodeMatchesKeyword(n, keyword)
+            n.isCheckable &&
+                n.isEnabled &&
+                nodeMatchesKeyword(n, keyword) &&
+                !nodeMatchesAnyKeyword(n, excludedKeywords)
         }
         if (selfCheckable != null) {
             return if (selfCheckable.isChecked == desiredEnabled) {
@@ -118,8 +153,8 @@ object AccessibilityNodeMatcher {
             }
         }
 
-        // 2. キーワードを含む「最も深いクリック可能な行」を探索
-        val deepestClickableRow = findDeepestClickableContainingKeyword(root, keyword)
+        // 2. キーワードを含み、かつ除外キーワードを含まない「最も深いクリック可能な行」を探索
+        val deepestClickableRow = findDeepestClickableContainingKeyword(root, keyword, excludedKeywords)
         if (deepestClickableRow != null) {
             val switchesInRow = collectCheckableSwitches(deepestClickableRow)
             if (switchesInRow.size == 1) {
@@ -132,13 +167,12 @@ object AccessibilityNodeMatcher {
                 }
             }
             if (switchesInRow.isEmpty()) {
-                // この行自体にスイッチが無いため、サブ画面へのナビゲーション行と判定（他行のスイッチとは絶対に結合しない）
                 return MatchDecision.NavigateIntoSubscreen(deepestClickableRow.nodeId, keyword)
             }
         }
 
-        // 3. クリック可能でない行コンテナ（テキストとSwitchが兄弟配置されている等）の最小一致を探索
-        val containerMatch = searchNonRowContainerWithSwitch(root, keyword)
+        // 3. クリック可能でない行コンテナの最小一致を探索
+        val containerMatch = searchNonRowContainerWithSwitch(root, keyword, excludedKeywords)
         if (containerMatch != null) {
             val (clickId, sw) = containerMatch
             return if (sw.isChecked == desiredEnabled) {
@@ -157,12 +191,12 @@ object AccessibilityNodeMatcher {
     fun matchQuickSettingsTile(
         root: UiNodeSnapshot,
         desiredEnabled: Boolean,
-        keywords: List<String>
+        keywords: List<String>,
+        excludedKeywords: List<String> = emptyList()
     ): MatchDecision {
         val candidates = mutableListOf<Pair<UiNodeSnapshot, String>>()
-        collectMatchingNodes(root, keywords, candidates)
+        collectMatchingNodes(root, keywords, excludedKeywords, candidates)
 
-        // より具体的な（キーワード優先度の高い）クリック可能ノードを選択
         val best = candidates.firstOrNull { (node, _) -> node.isClickable && node.isEnabled }
             ?: candidates.firstOrNull { (node, _) -> node.isEnabled }
             ?: return MatchDecision.NotFound
@@ -183,7 +217,6 @@ object AccessibilityNodeMatcher {
             .lowercase()
 
         if (stateText.isNotBlank()) {
-            // 「オフ」は「オン」より先に完全語/部分チェックして誤判定を防止
             val hasOff = OFF_STATE_TOKENS.any { token ->
                 Regex("(^|\\s|,|、|\\.|。)${Regex.escape(token)}($|\\s|,|、|\\.|。)").containsMatchIn(stateText) ||
                     stateText == token
@@ -196,7 +229,6 @@ object AccessibilityNodeMatcher {
             if (hasOn && !hasOff) return true
         }
 
-        // クイック設定の Switch 子要素がある場合
         val childSwitch = collectCheckableSwitches(node).firstOrNull()
         if (childSwitch != null) return childSwitch.isChecked
 
@@ -206,13 +238,18 @@ object AccessibilityNodeMatcher {
 
     private fun findDeepestClickableContainingKeyword(
         node: UiNodeSnapshot,
-        keyword: String
+        keyword: String,
+        excludedKeywords: List<String>
     ): UiNodeSnapshot? {
         for (child in node.children) {
-            val deeper = findDeepestClickableContainingKeyword(child, keyword)
+            val deeper = findDeepestClickableContainingKeyword(child, keyword, excludedKeywords)
             if (deeper != null) return deeper
         }
-        if (node.isClickable && node.isEnabled && subtreeMatchesKeyword(node, keyword)) {
+        if (node.isClickable &&
+            node.isEnabled &&
+            subtreeMatchesKeyword(node, keyword) &&
+            !subtreeMatchesAnyKeyword(node, excludedKeywords)
+        ) {
             return node
         }
         return null
@@ -220,18 +257,21 @@ object AccessibilityNodeMatcher {
 
     private fun searchNonRowContainerWithSwitch(
         node: UiNodeSnapshot,
-        keyword: String
+        keyword: String,
+        excludedKeywords: List<String>
     ): Pair<Int, UiNodeSnapshot>? {
         for (child in node.children) {
-            val deeper = searchNonRowContainerWithSwitch(child, keyword)
+            val deeper = searchNonRowContainerWithSwitch(child, keyword, excludedKeywords)
             if (deeper != null) return deeper
         }
-        // 複数の独立クリック可能行を含むリスト全体コンテナにはマッチさせない
         val clickableChildRows = node.children.count { it.isClickable && !it.isCheckable }
         if (clickableChildRows >= 2) return null
 
         val switches = collectCheckableSwitches(node)
-        if (switches.size == 1 && subtreeMatchesKeyword(node, keyword)) {
+        if (switches.size == 1 &&
+            subtreeMatchesKeyword(node, keyword) &&
+            !subtreeMatchesAnyKeyword(node, excludedKeywords)
+        ) {
             val sw = switches.first()
             val clickTarget = if (sw.isClickable && sw.isEnabled) sw.nodeId else node.nodeId
             return clickTarget to sw
@@ -242,23 +282,25 @@ object AccessibilityNodeMatcher {
     private fun collectMatchingNodes(
         root: UiNodeSnapshot,
         keywords: List<String>,
+        excludedKeywords: List<String>,
         out: MutableList<Pair<UiNodeSnapshot, String>>
     ) {
         for (keyword in keywords) {
-            collectForSingleKeyword(root, keyword, out)
+            collectForSingleKeyword(root, keyword, excludedKeywords, out)
         }
     }
 
     private fun collectForSingleKeyword(
         node: UiNodeSnapshot,
         keyword: String,
+        excludedKeywords: List<String>,
         out: MutableList<Pair<UiNodeSnapshot, String>>
     ) {
-        if (nodeMatchesKeyword(node, keyword)) {
+        if (nodeMatchesKeyword(node, keyword) && !subtreeMatchesAnyKeyword(node, excludedKeywords)) {
             out += node to keyword
         }
         for (child in node.children) {
-            collectForSingleKeyword(child, keyword, out)
+            collectForSingleKeyword(child, keyword, excludedKeywords, out)
         }
     }
 
@@ -282,11 +324,22 @@ object AccessibilityNodeMatcher {
         return node.children.any { subtreeMatchesKeyword(it, keyword) }
     }
 
+    private fun subtreeMatchesAnyKeyword(node: UiNodeSnapshot, keywords: List<String>): Boolean {
+        if (keywords.isEmpty()) return false
+        if (nodeMatchesAnyKeyword(node, keywords)) return true
+        return node.children.any { subtreeMatchesAnyKeyword(it, keywords) }
+    }
+
+    private fun nodeMatchesAnyKeyword(node: UiNodeSnapshot, keywords: List<String>): Boolean {
+        if (keywords.isEmpty()) return false
+        return keywords.any { nodeMatchesKeyword(node, it) }
+    }
+
     private fun nodeMatchesKeyword(node: UiNodeSnapshot, keyword: String): Boolean {
-        val normalizedKey = keyword.trim().lowercase()
+        val normalizedKey = normalizeForMatch(keyword)
         if (normalizedKey.isEmpty()) return false
         return node.combinedLabels().any { label ->
-            label.lowercase().contains(normalizedKey)
+            normalizeForMatch(label).contains(normalizedKey)
         }
     }
 

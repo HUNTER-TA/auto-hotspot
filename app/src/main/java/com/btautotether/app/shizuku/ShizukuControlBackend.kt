@@ -9,6 +9,7 @@ import com.btautotether.app.data.LogRepository
 import com.btautotether.app.domain.ActionResult
 import com.btautotether.app.domain.ControlBackend
 import com.btautotether.app.domain.ResolvedBackendType
+import com.btautotether.app.domain.TetheringType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -77,17 +78,17 @@ class ShizukuControlBackend(
         }
     }
 
-    override suspend fun setWifiTetheringEnabled(enabled: Boolean): ActionResult = withContext(Dispatchers.IO) {
+    override suspend fun setTetheringEnabled(type: TetheringType, enabled: Boolean): ActionResult = withContext(Dispatchers.IO) {
         val service = getOrBindService()
             ?: return@withContext ActionResult.Failed("Shizuku UserService に接続できませんでした")
 
         return@withContext runCatching {
-            val code = service.setWifiTetheringEnabled(enabled)
+            val code = service.setTetheringEnabled(type.tetheringManagerCode, enabled)
             if (code == 0) {
-                logs.info(TAG, "Shizuku テザリング${if (enabled) "開始" else "停止"} 成功 (uid=${service.uid})")
+                logs.info(TAG, "Shizuku ${type.shortLabel}${if (enabled) "開始" else "停止"} 成功 (uid=${service.uid})")
                 ActionResult.Success("Shizuku tethering (uid=${service.uid})")
             } else {
-                logs.warn(TAG, "Shizuku テザリング制御がOS権限により拒否されました (code=$code, uid=${service.uid})")
+                logs.warn(TAG, "Shizuku ${type.shortLabel}制御がOS権限により拒否されました (code=$code, uid=${service.uid})")
                 ActionResult.Failed(
                     reason = "Shizuku tethering denied (code=$code)",
                     permissionDenied = true
@@ -95,7 +96,7 @@ class ShizukuControlBackend(
             }
         }.getOrElse { e ->
             resetConnection()
-            logs.warn(TAG, "Shizuku テザリング制御例外: ${e.message}")
+            logs.warn(TAG, "Shizuku ${type.shortLabel}制御例外: ${e.message}")
             ActionResult.Failed(e.message ?: "Shizuku IPC error", permissionDenied = true)
         }
     }

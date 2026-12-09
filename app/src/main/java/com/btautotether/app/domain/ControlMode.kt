@@ -45,3 +45,26 @@ enum class AccessibilityOperationStyle(val displayName: String, val description:
         description = "ステータスバーを展開し「インターネット」「アクセスポイント」タイルを操作"
     )
 }
+
+/**
+ * 自動有効化・停止するテザリングの種別
+ */
+enum class TetheringType(
+    val tetheringManagerCode: Int,
+    val displayName: String,
+    val shortLabel: String,
+    val description: String
+) {
+    WIFI_HOTSPOT(
+        tetheringManagerCode = 0, // TetheringManager.TETHERING_WIFI
+        displayName = "Wi-Fi アクセスポイント（ホットスポット）",
+        shortLabel = "Wi-Fi AP",
+        description = "OS に設定済みの Wi-Fi アクセスポイント（SSID/パスワード）を有効化します（推奨）"
+    ),
+    BLUETOOTH(
+        tetheringManagerCode = 2, // TetheringManager.TETHERING_BLUETOOTH
+        displayName = "Bluetooth テザリング",
+        shortLabel = "BTテザリング",
+        description = "Bluetooth PAN 経由でインターネット接続を共有します"
+    )
+}

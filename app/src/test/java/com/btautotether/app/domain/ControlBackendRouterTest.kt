@@ -23,7 +23,7 @@ class ControlBackendRouterTest {
             return wifiResult
         }
 
-        override suspend fun setWifiTetheringEnabled(enabled: Boolean): ActionResult {
+        override suspend fun setTetheringEnabled(type: TetheringType, enabled: Boolean): ActionResult {
             tetherCallCount++
             return tetherResult
         }
@@ -116,7 +116,12 @@ class ControlBackendRouterTest {
         assertEquals(0, a11y.wifiCallCount)
 
         // テザリングは Shizuku 拒否後に Accessibility へ自動フォールバックして成功
-        val (tetherBackend, tetherRes) = router.setWifiTetheringEnabled(true, ControlModePreference.AUTO, caps)
+        val (tetherBackend, tetherRes) = router.setTetheringEnabled(
+            TetheringType.WIFI_HOTSPOT,
+            true,
+            ControlModePreference.AUTO,
+            caps
+        )
         assertEquals(ResolvedBackendType.ACCESSIBILITY, tetherBackend)
         assertTrue(tetherRes is ActionResult.Success)
         assertEquals(1, shizuku.tetherCallCount)

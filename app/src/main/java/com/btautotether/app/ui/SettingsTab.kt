@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.btautotether.app.data.AppSettings
 import com.btautotether.app.domain.AccessibilityOperationStyle
 import com.btautotether.app.domain.ControlModePreference
+import com.btautotether.app.domain.TetheringType
 import kotlin.math.roundToInt
 
 @Composable
@@ -80,6 +81,43 @@ fun SettingsTab(
             }
         }
 
+        // 1.5 テザリング方式選択（Wi-Fi アクセスポイント / Bluetooth テザリング）
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "テザリング方式",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                TetheringType.entries.forEach { type ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onUpdateSettings { it.copy(tetheringType = type) } }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = settings.tetheringType == type,
+                            onClick = { onUpdateSettings { it.copy(tetheringType = type) } }
+                        )
+                        Column(modifier = Modifier.padding(start = 8.dp)) {
+                            Text(
+                                text = type.displayName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = type.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Bluetooth 接続時のアクション
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -95,8 +133,8 @@ fun SettingsTab(
                     onCheckedChange = { v -> onUpdateSettings { it.copy(disableWifiOnConnect = v) } }
                 )
                 SettingSwitchRow(
-                    title = "Wi-Fi テザリングを自動開始する",
-                    subtitle = "OS に設定済みの SSID / パスワードでホットスポットを開始します",
+                    title = "${settings.tetheringType.shortLabel} を自動開始する",
+                    subtitle = "接続検知後に選択中のテザリング方式（${settings.tetheringType.displayName}）を自動で有効化します",
                     checked = settings.enableTetheringOnConnect,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(enableTetheringOnConnect = v) } }
                 )

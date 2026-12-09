@@ -124,7 +124,8 @@ class BTAutoTetherApp : Application() {
         override fun saveSnapshot(snapshot: WifiSnapshot) = settingsRepository.saveWifiSnapshot(snapshot)
         override fun clearSnapshot() = settingsRepository.clearWifiSnapshot()
         override fun isWifiEnabled(): Boolean = inspector.isWifiEnabled()
-        override fun isTetheringEnabled(): Boolean = inspector.isWifiTetheringEnabled()
+        override fun isTetheringEnabled(): Boolean =
+            inspector.isTetheringEnabled(settingsRepository.current().tetheringType)
         override fun isKeyguardLocked(): Boolean = inspector.isKeyguardLocked()
 
         override fun resolveBackendType(): ResolvedBackendType = currentResolvedBackend()
@@ -155,7 +156,9 @@ class BTAutoTetherApp : Application() {
             wifiToTetherDelayMs: Long
         ): SequenceExecutionResult {
             val caps = refreshCapabilities(checkRoot = false)
-            val pref = settingsRepository.current().modePreference
+            val currentSettings = settingsRepository.current()
+            val pref = currentSettings.modePreference
+            val tetherType = currentSettings.tetheringType
 
             var usedBackend = backendRouter.resolveBackendType(pref, caps)
             var wifiRes: ActionResult? = null
@@ -180,7 +183,7 @@ class BTAutoTetherApp : Application() {
             }
 
             if (enableTethering) {
-                val (backend, res) = backendRouter.setWifiTetheringEnabled(true, pref, caps)
+                val (backend, res) = backendRouter.setTetheringEnabled(tetherType, true, pref, caps)
                 usedBackend = backend
                 tetherRes = res
                 if (res is ActionResult.DeferredUntilUnlock) {
@@ -216,14 +219,16 @@ class BTAutoTetherApp : Application() {
             restoreWifi: Boolean
         ): SequenceExecutionResult {
             val caps = refreshCapabilities(checkRoot = false)
-            val pref = settingsRepository.current().modePreference
+            val currentSettings = settingsRepository.current()
+            val pref = currentSettings.modePreference
+            val tetherType = currentSettings.tetheringType
 
             var usedBackend = backendRouter.resolveBackendType(pref, caps)
             var tetherRes: ActionResult? = null
             var wifiRes: ActionResult? = null
 
             if (disableTethering) {
-                val (backend, res) = backendRouter.setWifiTetheringEnabled(false, pref, caps)
+                val (backend, res) = backendRouter.setTetheringEnabled(tetherType, false, pref, caps)
                 usedBackend = backend
                 tetherRes = res
                 if (res is ActionResult.DeferredUntilUnlock) {

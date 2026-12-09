@@ -268,7 +268,7 @@ fun HomeTab(
                     StatusBadgeTile(
                         modifier = Modifier.weight(1f),
                         icon = if (tetheringEnabled) Icons.Default.WifiTethering else Icons.Default.WifiTetheringOff,
-                        title = "テザリング",
+                        title = settings.tetheringType.shortLabel,
                         value = if (tetheringEnabled) "稼働中" else "停止中",
                         highlighted = tetheringEnabled
                     )

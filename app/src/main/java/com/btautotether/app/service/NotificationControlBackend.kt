@@ -4,6 +4,7 @@ import com.btautotether.app.data.LogRepository
 import com.btautotether.app.domain.ActionResult
 import com.btautotether.app.domain.ControlBackend
 import com.btautotether.app.domain.ResolvedBackendType
+import com.btautotether.app.domain.TetheringType
 
 class NotificationControlBackend(
     private val notificationHelper: NotificationHelper,
@@ -27,14 +28,14 @@ class NotificationControlBackend(
         return ActionResult.Failed("自動制御権限未設定（通知を表示しました）")
     }
 
-    override suspend fun setWifiTetheringEnabled(enabled: Boolean): ActionResult {
+    override suspend fun setTetheringEnabled(type: TetheringType, enabled: Boolean): ActionResult {
         val label = if (enabled) "開始（ON）" else "停止（OFF）"
         notificationHelper.showManualFallbackNotification(
-            title = "Wi-Fi テザリングを$label してください",
+            title = "${type.displayName}を$label してください",
             message = "自動制御権限（Root / ユーザー補助）が未設定のため、タップしてテザリング設定を開いてください。",
             openTetherSettings = true
         )
-        logs.warn(TAG, "フォールバック通知を表示: テザリング=$label")
+        logs.warn(TAG, "フォールバック通知を表示: ${type.shortLabel}=$label")
         return ActionResult.Failed("自動制御権限未設定（通知を表示しました）")
     }
 

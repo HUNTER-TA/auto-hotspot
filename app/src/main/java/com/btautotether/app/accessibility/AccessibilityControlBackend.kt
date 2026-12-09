@@ -7,6 +7,7 @@ import com.btautotether.app.domain.ActionResult
 import com.btautotether.app.domain.ControlBackend
 import com.btautotether.app.domain.DeviceStateInspector
 import com.btautotether.app.domain.ResolvedBackendType
+import com.btautotether.app.domain.TetheringType
 
 class AccessibilityControlBackend(
     private val settingsRepository: SettingsRepository,
@@ -74,17 +75,18 @@ class AccessibilityControlBackend(
         return finalResult
     }
 
-    override suspend fun setWifiTetheringEnabled(enabled: Boolean): ActionResult {
-        if (inspector.isWifiTetheringEnabled() == enabled) {
-            logs.info(TAG, "テザリングは既に ${if (enabled) "ON" else "OFF"} のため画面操作をスキップ")
-            return ActionResult.Success("テザリング既に目標状態")
+    override suspend fun setTetheringEnabled(type: TetheringType, enabled: Boolean): ActionResult {
+        if (inspector.isTetheringEnabled(type) == enabled) {
+            logs.info(TAG, "${type.shortLabel}は既に ${if (enabled) "ON" else "OFF"} のため画面操作をスキップ")
+            return ActionResult.Success("${type.shortLabel}既に目標状態")
         }
 
         val settings = settingsRepository.current()
         val locked = inspector.isKeyguardLocked()
-        if (locked && !settings.allowQuickSettingsOnLockScreen) {
+        val canUseQuickSettingsOnLock = settings.allowQuickSettingsOnLockScreen && type == TetheringType.WIFI_HOTSPOT
+        if (locked && !canUseQuickSettingsOnLock) {
             return if (settings.deferWhileKeyguardLocked) {
-                ActionResult.DeferredUntilUnlock("画面ロック中のためテザリング操作を保留")
+                ActionResult.DeferredUntilUnlock("画面ロック中のため${type.shortLabel}操作を保留")
             } else {
                 ActionResult.Failed("画面ロック中のため設定画面を開けません")
             }
@@ -93,7 +95,7 @@ class AccessibilityControlBackend(
         val service = TetherAccessibilityService.instance
             ?: return ActionResult.Failed("ユーザー補助サービスが有効になっていません")
 
-        val effectiveStyle = if (locked) {
+        val effectiveStyle = if (locked && type == TetheringType.WIFI_HOTSPOT) {
             AccessibilityOperationStyle.QUICK_SETTINGS
         } else {
             settings.accessibilityStyle
@@ -101,26 +103,27 @@ class AccessibilityControlBackend(
 
         logs.info(
             TAG,
-            "ユーザー補助でテザリングを ${if (enabled) "ON" else "OFF"} に切替開始 " +
+            "ユーザー補助で${type.shortLabel}を ${if (enabled) "ON" else "OFF"} に切替開始 " +
                 "(${effectiveStyle.displayName}${if (locked) " / ロック画面" else ""})"
         )
-        val rawResult = service.performHotspotToggle(
+        val rawResult = service.performTetheringToggle(
+            tetheringType = type,
             desiredEnabled = enabled,
             style = effectiveStyle,
             customKeywords = settings.parsedHotspotKeywords(),
             isLockScreen = locked,
             returnHomeAfter = settings.returnHomeAfterAccessibility,
-            verifyState = { inspector.isWifiTetheringEnabled() }
+            verifyState = { inspector.isTetheringEnabled(type) }
         )
 
         val finalResult = if (locked && rawResult is ActionResult.Failed && settings.deferWhileKeyguardLocked) {
-            logs.warn(TAG, "ロック画面からのテザリングクイック設定操作が完了できなかったためロック解除待ちへフォールバック (${rawResult.reason})")
+            logs.warn(TAG, "ロック画面からの${type.shortLabel}操作が完了できなかったためロック解除待ちへフォールバック (${rawResult.reason})")
             ActionResult.DeferredUntilUnlock(rawResult.reason)
         } else {
             rawResult
         }
 
-        logResult("テザリング", finalResult)
+        logResult(type.shortLabel, finalResult)
         return finalResult
     }
 

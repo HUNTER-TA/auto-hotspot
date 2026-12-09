@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 // networkTick / refreshTick を参照して最新状態を再取得
                 val ignoredTick = networkTick + refreshTick
                 val wifiEnabled = ignoredTick.let { app.inspector.isWifiEnabled() }
-                val tetheringEnabled = ignoredTick.let { app.inspector.isWifiTetheringEnabled() }
+                val tetheringEnabled = ignoredTick.let { app.inspector.isTetheringEnabled(settings.tetheringType) }
                 val hasBtPermission = ignoredTick.let { app.inspector.hasBluetoothConnectPermission() }
                 val hasNotifPermission = ignoredTick.let { hasNotificationPermission() }
                 val ignoringBattery = ignoredTick.let { isIgnoringBatteryOptimizations() }
