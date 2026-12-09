@@ -1,12 +1,12 @@
-# AGENTS.md — BTAutoTether
+# AGENTS.md — AutoHotspot
 
-このファイルは、LLM / コーディングエージェントが **BTAutoTether** リポジトリを理解・改修・テスト・リリースする際の指針と不変条件（Invariants）を定義します。
+このファイルは、LLM / コーディングエージェントが **AutoHotspot** リポジトリを理解・改修・テスト・リリースする際の指針と不変条件（Invariants）を定義します。
 
 ---
 
 ## 1. プロジェクト概要
 
-- **アプリ名**: BTAutoTether (`com.btautotether.app`)
+- **アプリ名**: AutoHotspot (`com.autohotspot.app`)
 - **目的**: 特定の Bluetooth デバイスへの接続をトリガーに、Wi-Fi の自動無効化および Wi-Fi テザリング（アクセスポイント）の自動開始・切断時の自動停止＆Wi-Fi 復元を行う Android ユーティリティ。
 - **対応環境**: **Root 化済み端末**（Magisk / KernelSU / APatch）および **非 Root 端末**（Shizuku ハイブリッド / ユーザー補助単体完結）の両対応。
 - **主検証ターゲット**: Google Pixel 9a / Android 15〜16 世代 (`minSdk=33`, `targetSdk=35`)
@@ -17,7 +17,7 @@
 ## 2. ディレクトリ構成とレイヤー責務
 
 ```text
-bt-auto-tether/
+auto-hotspot/
 ├── AGENTS.md                                 # 本ファイル（LLM向け開発指針）
 ├── README.md                                 # ユーザー向け導入・実機検証ガイド
 ├── Dockerfile.build                          # ローカル再現ビルド用（JDK 17 + Android SDK 35）
@@ -30,10 +30,10 @@ bt-auto-tether/
 └── app/src/
     ├── main/
     │   ├── AndroidManifest.xml               # 権限・FGS(connectedDevice)・Accessibility・ShizukuProvider
-    │   ├── aidl/com/btautotether/app/shizuku/
+    │   ├── aidl/com/autohotspot/app/shizuku/
     │   │   └── IShizukuTetherService.aidl    # Shizuku UserService用AIDL（全メソッドID明示必須）
-    │   └── java/com/btautotether/app/
-    │       ├── BTAutoTetherApp.kt            # DIコンテナ・環境能力検出・接続/切断シーケンス実行
+    │   └── java/com/autohotspot/app/
+    │       ├── AutoHotspotApp.kt            # DIコンテナ・環境能力検出・接続/切断シーケンス実行
     │       ├── MainActivity.kt               # ランタイム権限・Shizukuリスナー・Composeホスト
     │       ├── data/
     │       │   ├── AppSettings.kt            # 設定モデル & Wi-Fiスナップショットモデル
@@ -61,7 +61,7 @@ bt-auto-tether/
     │       │   ├── NotificationHelper.kt     # 常駐通知・フォールバック操作通知
     │       │   └── NotificationControlBackend.kt # 権限未設定時の通知フォールバック
     │       └── ui/                           # Jetpack Compose UI（Material 3 / Dynamic Color / 4タブ）
-    └── test/java/com/btautotether/app/
+    └── test/java/com/autohotspot/app/
         ├── domain/TetherStateMachineTest.kt
         ├── domain/ControlBackendRouterTest.kt
         └── accessibility/AccessibilityNodeMatcherTest.kt

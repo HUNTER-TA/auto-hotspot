@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">BTAutoTether</string>
-    <string name="accessibility_service_label">BTAutoTether 自動操作</string>
+    <string name="app_name">AutoHotspot</string>
+    <string name="accessibility_service_label">AutoHotspot 自動操作</string>
     <string name="accessibility_service_description">特定のBluetooth機器に接続・切断された際、非Root端末でWi-Fi無効化およびWi-Fiテザリング（アクセスポイント）のON/OFFを自動操作するために使用します。自動化アクション実行中以外は画面情報を読み取りません。</string>
 </resources>

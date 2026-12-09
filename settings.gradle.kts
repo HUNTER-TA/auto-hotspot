@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BTAutoTether"
+rootProject.name = "AutoHotspot"
 include(":app")

@@ -91,7 +91,7 @@ jobs:
             export ANDROID_KEYSTORE_PATH="${KEYSTORE_FILE}"
 
             ./gradlew --no-daemon assembleRelease
-            APK_NAME="bt-auto-tether-v${VERSION}-release.apk"
+            APK_NAME="auto-hotspot-v${VERSION}-release.apk"
             cp app/build/outputs/apk/release/app-release.apk "release-artifacts/${APK_NAME}"
             rm -f "${KEYSTORE_FILE}"
             echo "signed=true" >> "${GITHUB_OUTPUT}"
@@ -99,7 +99,7 @@ jobs:
           else
             echo "::warning::Release signing secrets are not configured. Falling back to Debug APK."
             ./gradlew --no-daemon assembleDebug
-            APK_NAME="bt-auto-tether-v${VERSION}-debug.apk"
+            APK_NAME="auto-hotspot-v${VERSION}-debug.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "release-artifacts/${APK_NAME}"
             echo "signed=false" >> "${GITHUB_OUTPUT}"
             echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
@@ -115,7 +115,7 @@ jobs:
           SIGNED="${{ steps.build.outputs.signed }}"
           APK_NAME="${{ steps.build.outputs.apk_name }}"
           {
-            echo "## BTAutoTether ${{ steps.version.outputs.tag }}"
+            echo "## AutoHotspot ${{ steps.version.outputs.tag }}"
             echo ""
             echo "- **APK**: \`${APK_NAME}\`"
             echo "- **Version Code**: \`${{ steps.version.outputs.code }}\`"
@@ -135,7 +135,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: BTAutoTether ${{ steps.version.outputs.tag }}
+          name: AutoHotspot ${{ steps.version.outputs.tag }}
           body_path: release-notes.md
           generate_release_notes: true
           prerelease: ${{ inputs.prerelease || contains(steps.version.outputs.tag, '-') }}

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# BTAutoTether Release Keystore Generator
+# AutoHotspot Release Keystore Generator
 # Generates a JKS keystore and prints the Base64 value for GitHub Actions Secrets.
 
 OUTPUT_DIR="${1:-./signing}"
-KEYSTORE_FILE="${OUTPUT_DIR}/bt-auto-tether-release.jks"
-KEY_ALIAS="${KEY_ALIAS:-btautotether}"
+KEYSTORE_FILE="${OUTPUT_DIR}/auto-hotspot-release.jks"
+KEY_ALIAS="${KEY_ALIAS:-autohotspot}"
 
 mkdir -p "${OUTPUT_DIR}"
 
@@ -49,7 +49,7 @@ if command -v keytool >/dev/null 2>&1; then
         -validity 10000 \
         -storepass "${STORE_PASS}" \
         -keypass "${KEY_PASS}" \
-        -dname "CN=BTAutoTether, OU=Release, O=BTAutoTether, L=Tokyo, S=Tokyo, C=JP"
+        -dname "CN=AutoHotspot, OU=Release, O=AutoHotspot, L=Tokyo, S=Tokyo, C=JP"
 else
     echo "Local keytool not found; using eclipse-temurin:17-jdk-jammy via Docker..."
     docker run --rm \
@@ -64,7 +64,7 @@ else
             -validity 10000 \
             -storepass "${STORE_PASS}" \
             -keypass "${KEY_PASS}" \
-            -dname "CN=BTAutoTether, OU=Release, O=BTAutoTether, L=Tokyo, S=Tokyo, C=JP"
+            -dname "CN=AutoHotspot, OU=Release, O=AutoHotspot, L=Tokyo, S=Tokyo, C=JP"
 fi
 
 echo

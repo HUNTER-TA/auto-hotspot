@@ -20,11 +20,11 @@ val hasReleaseSigning = envKeystorePath != null &&
     envKeyPassword != null
 
 android {
-    namespace = "com.btautotether.app"
+    namespace = "com.autohotspot.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.btautotether.app"
+        applicationId = "com.autohotspot.app"
         minSdk = 33
         targetSdk = 35
         versionCode = envVersionCode

@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-IMAGE_NAME="bt-auto-tether-builder:sdk35"
+IMAGE_NAME="auto-hotspot-builder:sdk35"
 BUILD_TYPE="${1:-debug}"
 
 cd "${PROJECT_DIR}"
@@ -11,16 +11,16 @@ cd "${PROJECT_DIR}"
 echo "==> Building Docker builder image (${IMAGE_NAME})..."
 docker build -f Dockerfile.build -t "${IMAGE_NAME}" .
 
-mkdir -p "${PROJECT_DIR}/dist" "${HOME}/.cache/bt-auto-tether-gradle"
+mkdir -p "${PROJECT_DIR}/dist" "${HOME}/.cache/auto-hotspot-gradle"
 
 GRADLE_TASK="testDebugUnitTest lintDebug assembleDebug"
 APK_SOURCE="app/build/outputs/apk/debug/app-debug.apk"
-APK_DEST="dist/bt-auto-tether-debug.apk"
+APK_DEST="dist/auto-hotspot-debug.apk"
 
 if [[ "${BUILD_TYPE}" == "release" ]]; then
     GRADLE_TASK="testDebugUnitTest lintDebug assembleRelease"
     APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
-    APK_DEST="dist/bt-auto-tether-release.apk"
+    APK_DEST="dist/auto-hotspot-release.apk"
 fi
 
 echo "==> Running Gradle tasks in Docker: ${GRADLE_TASK}"
@@ -36,7 +36,7 @@ docker run --rm \
     -e ANDROID_KEY_ALIAS="${ANDROID_KEY_ALIAS:-}" \
     -e ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-}" \
     -v "${PROJECT_DIR}:/workspace" \
-    -v "${HOME}/.cache/bt-auto-tether-gradle:/tmp/gradle-cache" \
+    -v "${HOME}/.cache/auto-hotspot-gradle:/tmp/gradle-cache" \
     "${IMAGE_NAME}" \
     bash -c "mkdir -p /tmp/gradle-home /tmp/android-home && ./gradlew --no-daemon ${GRADLE_TASK}"
 
