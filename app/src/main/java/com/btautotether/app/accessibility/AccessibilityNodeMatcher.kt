@@ -77,6 +77,27 @@ object AccessibilityNodeMatcher {
         "Ethernet"
     )
 
+    // ステータスバーや通知領域の誤爆を確実に防ぐ除外語句（「Wi-Fiの電波はフルです。」等）
+    val STATUS_BAR_EXCLUDED_KEYWORDS = listOf(
+        "電波",
+        "signal",
+        "フル",
+        "通知",
+        "notification",
+        "バッテリー",
+        "battery",
+        "残量",
+        "明るさ"
+    )
+
+    // クイック設定の「インターネット」タイル探索時の除外語句
+    val QS_INTERNET_EXCLUDED_KEYWORDS = STATUS_BAR_EXCLUDED_KEYWORDS + listOf(
+        "アクセスポイント",
+        "Hotspot",
+        "Bluetooth",
+        "USB"
+    )
+
     val DEFAULT_WIFI_KEYWORDS = listOf(
         "Wi-Fi を使用",
         "Use Wi-Fi",
@@ -99,7 +120,7 @@ object AccessibilityNodeMatcher {
         "アクセスポイント",
         "Hotspot",
         "テザリング"
-    )
+    ) + STATUS_BAR_EXCLUDED_KEYWORDS
 
     private val ON_STATE_TOKENS = listOf("オン", "on", "有効", "接続済み", "active", "enabled", "connected")
     private val OFF_STATE_TOKENS = listOf("オフ", "off", "無効", "未接続", "inactive", "disabled", "disconnected")
@@ -244,39 +265,61 @@ object AccessibilityNodeMatcher {
     }
 
     /**
-     * クイック設定の「インターネット」タイルなど、現在状態に関わらず開くためにタップするタイル ID を取得する。
+     * クイック設定の「インターネット」タイルなど、現在状態に関わらず開くためにタップするタイル (ID, 検出ラベル) を取得する。
      */
-    fun findQuickSettingsTileNodeId(
+    fun findQuickSettingsTileNode(
         root: UiNodeSnapshot,
         keywords: List<String>,
         excludedKeywords: List<String> = emptyList()
-    ): Int? {
+    ): Pair<Int, String>? {
         for (keyword in keywords) {
             val tileContainer = findDeepestClickableContainingKeyword(root, keyword, excludedKeywords)
-            if (tileContainer != null) return tileContainer.nodeId
+            if (tileContainer != null) {
+                val label = extractVisibleLabels(tileContainer, limit = 3).joinToString(" / ")
+                    .ifEmpty { keyword }
+                return tileContainer.nodeId to label
+            }
         }
         val candidates = mutableListOf<Pair<UiNodeSnapshot, String>>()
         collectMatchingNodes(root, keywords, excludedKeywords, candidates)
-        return candidates.firstOrNull { (node, _) -> node.isEnabled }?.first?.nodeId
+        val best = candidates.firstOrNull { (node, _) -> node.isEnabled } ?: return null
+        val label = best.first.combinedLabels().firstOrNull() ?: best.second
+        return best.first.nodeId to label
     }
 
     /**
-     * デバッグ・診断ログ用: 画面内の可視ラベル（テキスト / contentDescription）を重複除去して抽出する。
+     * デバッグ・診断ログ用: クリック可能なタイル・スイッチのラベルを優先して重複除去抽出する。
      */
-    fun extractVisibleLabels(root: UiNodeSnapshot, limit: Int = 25): List<String> {
-        val seen = LinkedHashSet<String>()
-        fun walk(node: UiNodeSnapshot) {
-            if (seen.size >= limit) return
+    fun extractVisibleLabels(root: UiNodeSnapshot, limit: Int = 30): List<String> {
+        val clickableLabels = LinkedHashSet<String>()
+        val otherLabels = LinkedHashSet<String>()
+
+        fun walk(node: UiNodeSnapshot, insideClickable: Boolean) {
+            val isClick = insideClickable || node.isClickable || node.isCheckable
             node.combinedLabels().forEach { label ->
                 val clean = label.replace("\n", " ").trim()
-                if (clean.isNotEmpty() && clean.length <= 40 && seen.size < limit) {
-                    seen += clean
+                if (clean.isNotEmpty() && clean.length <= 40) {
+                    val isStatusNoise = clean.endsWith("の通知:") || clean.contains("の通知:")
+                    if (!isStatusNoise) {
+                        if (isClick) {
+                            if (clickableLabels.size < limit) clickableLabels += clean
+                        } else {
+                            if (otherLabels.size < limit) otherLabels += clean
+                        }
+                    }
                 }
             }
-            node.children.forEach(::walk)
+            node.children.forEach { walk(it, isClick) }
         }
-        walk(root)
-        return seen.toList()
+        walk(root, false)
+
+        val merged = LinkedHashSet<String>()
+        merged += clickableLabels
+        for (item in otherLabels) {
+            if (merged.size >= limit) break
+            merged += item
+        }
+        return merged.take(limit)
     }
 
     fun inferTileStateDeep(node: UiNodeSnapshot): Boolean? {

@@ -135,6 +135,7 @@ class TetherAccessibilityService : AccessibilityService() {
 
                         val (tapped, swipedPages) = clickQuickSettingsNodeWithOffset(
                             keywords = qsInternetKeywords,
+                            excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS,
                             isLockScreen = isLockScreen
                         )
                         currentPageOffset += swipedPages
@@ -253,7 +254,11 @@ class TetherAccessibilityService : AccessibilityService() {
                         customKeywords,
                         listOf("インターネット", "Internet", "Wi-Fi")
                     )
-                    val tapTile = clickQuickSettingsNode(qsKeywords, isLockScreen = isLockScreen)
+                    val tapTile = clickQuickSettingsNode(
+                        keywords = qsKeywords,
+                        excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS,
+                        isLockScreen = isLockScreen
+                    )
                     if (!tapTile) {
                         val diag = logQuickSettingsDiagnostics("Wi-Fi/インターネット探索失敗")
                         return@runWithSessionLock ActionResult.Failed(
@@ -620,11 +625,13 @@ class TetherAccessibilityService : AccessibilityService() {
 
     private suspend fun clickQuickSettingsNode(
         keywords: List<String>,
+        excludedKeywords: List<String> = emptyList(),
         isLockScreen: Boolean
-    ): Boolean = clickQuickSettingsNodeWithOffset(keywords, isLockScreen).first
+    ): Boolean = clickQuickSettingsNodeWithOffset(keywords, excludedKeywords, isLockScreen).first
 
     private suspend fun clickQuickSettingsNodeWithOffset(
         keywords: List<String>,
+        excludedKeywords: List<String> = emptyList(),
         isLockScreen: Boolean
     ): Pair<Boolean, Int> {
         var step = 0
@@ -635,13 +642,16 @@ class TetherAccessibilityService : AccessibilityService() {
                 for (rootInfo in roots) {
                     val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
                     val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
-                    val targetId = AccessibilityNodeMatcher.findQuickSettingsTileNodeId(
+                    val found = AccessibilityNodeMatcher.findQuickSettingsTileNode(
                         root = snapshot,
-                        keywords = keywords
+                        keywords = keywords,
+                        excludedKeywords = excludedKeywords
                     )
-                    if (targetId != null) {
+                    if (found != null) {
+                        val (targetId, label) = found
                         val node = nodeMap[targetId]
                         if (node != null && clickNodeOrParent(node)) {
+                            logInfo("QSタイルタップ: [$label]")
                             return true to swipedPages
                         }
                     }
@@ -677,9 +687,9 @@ class TetherAccessibilityService : AccessibilityService() {
         val labels = LinkedHashSet<String>()
         for (rootInfo in roots) {
             val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), HashMap())
-            labels += AccessibilityNodeMatcher.extractVisibleLabels(snapshot, limit = 20)
+            labels += AccessibilityNodeMatcher.extractVisibleLabels(snapshot, limit = 30)
         }
-        val preview = labels.take(15).joinToString(", ")
+        val preview = labels.take(25).joinToString(", ")
         val summary = "win=${roots.size}, 検出=[${preview.ifEmpty { "なし" }}]"
         logWarn("$reason: $summary")
         return summary

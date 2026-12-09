@@ -339,4 +339,55 @@ class AccessibilityNodeMatcherTest {
         assertTrue(decision is MatchDecision.AlreadyInTargetState)
         assertEquals(22, (decision as MatchDecision.AlreadyInTargetState).targetNodeId)
     }
+
+    @Test
+    fun ignoresStatusBarWifiSignalIconAndSelectsActualInternetTile() {
+        // 実機ログ再現: ステータスバーに「Wi-Fiの電波はフルです。」があり、下に本物の「インターネット」タイルがあるケース
+        val qsRoot = UiNodeSnapshot(
+            nodeId = 1,
+            children = listOf(
+                UiNodeSnapshot(
+                    nodeId = 10,
+                    contentDescription = "Wi-Fiの電波はフルです。",
+                    isClickable = true,
+                    isEnabled = true
+                ),
+                UiNodeSnapshot(
+                    nodeId = 20,
+                    isClickable = true,
+                    isEnabled = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 21, text = "インターネット"),
+                        UiNodeSnapshot(nodeId = 22, text = "MyHomeWiFi")
+                    )
+                )
+            )
+        )
+
+        val tile = AccessibilityNodeMatcher.findQuickSettingsTileNode(
+            root = qsRoot,
+            keywords = listOf("インターネット", "Internet", "Wi-Fi"),
+            excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS
+        )
+        assertEquals(20, tile?.first)
+
+        // 「インターネット」タイルがないページでもステータスバーの「Wi-Fiの電波はフルです。」には絶対に誤爆しない
+        val statusBarOnly = UiNodeSnapshot(
+            nodeId = 1,
+            children = listOf(
+                UiNodeSnapshot(
+                    nodeId = 10,
+                    contentDescription = "Wi-Fiの電波はフルです。",
+                    isClickable = true,
+                    isEnabled = true
+                )
+            )
+        )
+        val noMatch = AccessibilityNodeMatcher.findQuickSettingsTileNode(
+            root = statusBarOnly,
+            keywords = listOf("インターネット", "Internet", "Wi-Fi"),
+            excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS
+        )
+        assertEquals(null, noMatch)
+    }
 }
