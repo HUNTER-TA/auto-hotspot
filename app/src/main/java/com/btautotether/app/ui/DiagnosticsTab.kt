@@ -144,14 +144,15 @@ fun DiagnosticsTab(
                     Icon(Icons.Default.Info, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "非Root Pixel 9a で画面ロック中も完全自動化するコツ",
+                        text = "非Root Pixel 9a で画面ロック中も自動化する設定ポイント",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                 }
                 Text(
-                    text = "非Root 端末ではロック画面中のテザリング操作が OS により制限されます。\n" +
-                        "Pixel 標準の「設定 → セキュリティとプライバシー → その他のセキュリティとプライバシー → Extend Unlock → 信頼できるデバイス」に対象の車載 Bluetooth を登録しておくと、BT 接続と同時にロック解除状態になり、ポケットに入れたまま完全自動で Wi-Fi 無効化 & テザリング開始まで完了できます。",
+                    text = "1. 【おすすめ】クイック設定パネルの 1 ページ目に「インターネット」と「アクセスポイント」のタイルを配置してください。画面ロック中でも自動でクイック設定を展開して切替を試行し、完了後にパネルを閉じます。\n\n" +
+                        "2. OS のセキュリティ設定でロック中の切替が制限された場合は自動で「ロック解除待ち」へフォールバックし、解除直後に再実行します。\n\n" +
+                        "3. 併用ヒント: 「設定 → セキュリティとプライバシー → その他のセキュリティとプライバシー → ロック解除延長（旧 Smart Lock）→ 信頼できるデバイス」に対象 Bluetooth を登録しておくと、接続中のロック解除維持もより快適になります。",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedButton(onClick = onOpenSecuritySettings) {

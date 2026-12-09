@@ -80,6 +80,7 @@ class SettingsRepository(context: Context) {
             restoreWifiOnDisconnect = prefs.getBoolean(KEY_RESTORE_WIFI_ON_DISCONNECT, true),
             disconnectGraceSec = prefs.getInt(KEY_DISCONNECT_GRACE_SEC, 15).coerceIn(0, 300),
             accessibilityStyle = style,
+            allowQuickSettingsOnLockScreen = prefs.getBoolean(KEY_ALLOW_QS_ON_LOCK_SCREEN, true),
             returnHomeAfterAccessibility = prefs.getBoolean(KEY_RETURN_HOME_AFTER_A11Y, true),
             deferWhileKeyguardLocked = prefs.getBoolean(KEY_DEFER_WHILE_LOCKED, true),
             customHotspotKeywords = prefs.getString(KEY_CUSTOM_HOTSPOT_KEYWORDS, "") ?: "",
@@ -101,6 +102,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_RESTORE_WIFI_ON_DISCONNECT, s.restoreWifiOnDisconnect)
             .putInt(KEY_DISCONNECT_GRACE_SEC, s.disconnectGraceSec.coerceIn(0, 300))
             .putString(KEY_A11Y_STYLE, s.accessibilityStyle.name)
+            .putBoolean(KEY_ALLOW_QS_ON_LOCK_SCREEN, s.allowQuickSettingsOnLockScreen)
             .putBoolean(KEY_RETURN_HOME_AFTER_A11Y, s.returnHomeAfterAccessibility)
             .putBoolean(KEY_DEFER_WHILE_LOCKED, s.deferWhileKeyguardLocked)
             .putString(KEY_CUSTOM_HOTSPOT_KEYWORDS, s.customHotspotKeywords)
@@ -130,6 +132,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_RESTORE_WIFI_ON_DISCONNECT = "restore_wifi_on_disconnect"
         private const val KEY_DISCONNECT_GRACE_SEC = "disconnect_grace_sec"
         private const val KEY_A11Y_STYLE = "accessibility_style"
+        private const val KEY_ALLOW_QS_ON_LOCK_SCREEN = "allow_qs_on_lock_screen"
         private const val KEY_RETURN_HOME_AFTER_A11Y = "return_home_after_a11y"
         private const val KEY_DEFER_WHILE_LOCKED = "defer_while_locked"
         private const val KEY_CUSTOM_HOTSPOT_KEYWORDS = "custom_hotspot_keywords"

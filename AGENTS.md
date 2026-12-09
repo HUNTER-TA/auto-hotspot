@@ -87,7 +87,7 @@ bt-auto-tether/
    - 座標ハードコードは禁止。必ず `AccessibilityNodeMatcher` で現在状態（`isChecked` / `stateDescription`）を確認し、**目標状態と異なるときのみクリック**する。
    - 設定画面探索では「キーワードを含む最小のクリック可能行」を優先判定し、サブ画面への遷移行（例: 「Wi-Fi アクセスポイント」行）を別行（例: 「USB テザリング」）の `Switch` と親コンテナ経由で絶対に誤結合させないこと。
    - `TetherAccessibilityService` は自動化セッション実行中 (`sessionActive == true`) 以外は `onAccessibilityEvent` を即リターンし、通常時の画面内容を一切読み取らないこと。
-   - 画面ロック中 (`KeyguardManager.isKeyguardLocked == true`) の非 Root 自動操作は無理に実行せず `TetherPhase.WAITING_UNLOCK` に保留し、`Intent.ACTION_USER_PRESENT` 受信時に即座に再実行すること。
+   - 画面ロック中 (`KeyguardManager.isKeyguardLocked == true`) の非 Root 操作は、`allowQuickSettingsOnLockScreen == true` 時はクイック設定パネル経由で自動実行を試行し、実状態検証で未変化（OS によるロック解除要求等）だった場合のみ `ActionResult.DeferredUntilUnlock` → `TetherPhase.WAITING_UNLOCK` へフォールバックし、`Intent.ACTION_USER_PRESENT` 受信時に即座に再実行すること。
 6. **Shizuku ハイブリッドの自動フォールバック契約**
    - 非 Root の Shizuku (`UID 2000`) は Android 15/16 で Wi-Fi 制御は成功しても `TETHER_PRIVILEGED` 権限によりテザリング制御が拒否される場合がある。
    - `ControlBackendRouter` の「Shizuku 失敗時にユーザー補助へ自動フォールバックする」経路を維持すること。

@@ -22,6 +22,7 @@ data class AppSettings(
 
     // 非Root（ユーザー補助）詳細設定
     val accessibilityStyle: AccessibilityOperationStyle = AccessibilityOperationStyle.SETTINGS_SCREEN,
+    val allowQuickSettingsOnLockScreen: Boolean = true,
     val returnHomeAfterAccessibility: Boolean = true,
     val deferWhileKeyguardLocked: Boolean = true,
     val customHotspotKeywords: String = "",

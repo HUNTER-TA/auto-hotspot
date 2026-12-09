@@ -383,7 +383,7 @@ class TetherStateMachine(
                 host.isKeyguardLocked() &&
                 host.requiresUnlockedScreen(disableWifi = needWifiOff, toggleTethering = needTetherOn)
             ) {
-                host.logWarn(TAG, "画面ロック中のため、ロック解除待ちへ移行しました（Extend Unlock設定で自動解除可）")
+                host.logWarn(TAG, "画面ロック中のため、ロック解除待ちへ移行しました（解除直後に自動実行／「ロック解除延長」併用推奨）")
                 _state.value = _state.value.copy(
                     phase = TetherPhase.WAITING_UNLOCK,
                     pendingOperation = PendingOperation.CONNECT_TRIGGER,

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!--
+        Adaptive Icon セーフゾーン (中心 54,54 / 直径 66dp -> 21..87) 内に美しく収まるデザイン:
+        中央の Bluetooth シンボルから左右へ広がるテザリング電波アーク
+    -->
+
+    <!-- テザリング電波アーク（外側・シアンアクセント） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33.5,35.5 A25.5,25.5 0 0,0 33.5,72.5"
+        android:strokeColor="#80D8FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M74.5,35.5 A25.5,25.5 0 0,1 74.5,72.5"
+        android:strokeColor="#80D8FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.2" />
+
+    <!-- テザリング電波アーク（内側・明るいホワイトブルー） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M40.5,41.5 A17.5,17.5 0 0,0 40.5,66.5"
+        android:strokeColor="#E1F5FE"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M67.5,41.5 A17.5,17.5 0 0,1 67.5,66.5"
+        android:strokeColor="#E1F5FE"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.2" />
+
+    <!-- 中央 Bluetooth シンボル（ソフトシャドウ） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45.5,47 L62.5,62.5 L54,70.5 L54,40.5 L62.5,48.5 L45.5,64"
+        android:strokeColor="#40000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+
+    <!-- 中央 Bluetooth シンボル（純白メイン） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45.5,45.5 L62.5,61 L54,69 L54,39 L62.5,47 L45.5,62.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.4" />
+</vector>

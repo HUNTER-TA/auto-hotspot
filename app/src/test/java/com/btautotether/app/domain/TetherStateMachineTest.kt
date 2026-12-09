@@ -29,6 +29,7 @@ class TetherStateMachineTest {
     ) : StateMachineHost {
 
         var snapshot: WifiSnapshot = WifiSnapshot()
+        var deferOnNextConnectExecute: Boolean = false
         val connectCalls = mutableListOf<Triple<Boolean, Boolean, Long>>()
         val disconnectCalls = mutableListOf<Pair<Boolean, Boolean>>()
         val logs = mutableListOf<String>()
@@ -55,6 +56,15 @@ class TetherStateMachineTest {
             wifiToTetherDelayMs: Long
         ): SequenceExecutionResult {
             connectCalls += Triple(disableWifi, enableTethering, wifiToTetherDelayMs)
+            if (deferOnNextConnectExecute) {
+                deferOnNextConnectExecute = false
+                return SequenceExecutionResult(
+                    wifiResult = ActionResult.DeferredUntilUnlock("lockscreen QS requires unlock"),
+                    tetheringResult = null,
+                    usedBackend = backendType,
+                    deferredUntilUnlock = true
+                )
+            }
             if (disableWifi) wifiOn = false
             if (enableTethering) tetherOn = true
             return SequenceExecutionResult(
@@ -278,5 +288,36 @@ class TetherStateMachineTest {
 
         assertTrue(host.connectCalls.isEmpty())
         assertEquals(TetherPhase.PAUSED, sm.state.value.phase)
+    }
+
+    @Test
+    fun fallsBackToWaitingUnlockWhenLockScreenQuickSettingsReturnsDeferred() = runTest {
+        val host = FakeHost(
+            locked = true,
+            backendType = ResolvedBackendType.ACCESSIBILITY,
+            needsUnlock = false // ロック画面クイック設定試行モード
+        ).apply {
+            deferOnNextConnectExecute = true
+        }
+        val sm = TetherStateMachine(this, host)
+
+        sm.onBluetoothConnected("AA:BB:CC:DD:EE:01", "Car Audio")
+        advanceTimeBy(2_000L)
+        runCurrent()
+
+        // 1回目はクイック設定を試行し、OS側でブロックされてロック解除待ちへフォールバック
+        assertEquals(1, host.connectCalls.size)
+        assertEquals(TetherPhase.WAITING_UNLOCK, sm.state.value.phase)
+        assertEquals(PendingOperation.CONNECT_TRIGGER, sm.state.value.pendingOperation)
+
+        // ロック解除後に自動で再実行して成功
+        host.locked = false
+        sm.onUserPresent()
+        runCurrent()
+
+        assertEquals(2, host.connectCalls.size)
+        assertEquals(TetherPhase.ACTIVE, sm.state.value.phase)
+        assertTrue(host.tetherOn)
+        assertFalse(host.wifiOn)
     }
 }

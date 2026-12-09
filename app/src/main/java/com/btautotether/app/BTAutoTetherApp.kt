@@ -130,6 +130,11 @@ class BTAutoTetherApp : Application() {
         override fun resolveBackendType(): ResolvedBackendType = currentResolvedBackend()
 
         override fun requiresUnlockedScreen(disableWifi: Boolean, toggleTethering: Boolean): Boolean {
+            // ロック画面クイック設定自動実行が有効な場合は、事前ブロックせずバックエンドに試行させる
+            // （OS側でPIN/指紋を求められて失敗した場合のみ DeferredUntilUnlock でロック解除待ちへフォールバック）
+            if (settingsRepository.current().allowQuickSettingsOnLockScreen) {
+                return false
+            }
             val resolved = resolveBackendType()
             val caps = _capabilities.value
             val backend = backendRouter.backendFor(resolved)

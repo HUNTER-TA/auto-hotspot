@@ -216,6 +216,13 @@ fun SettingsTab(
                 HorizontalDivider()
 
                 SettingSwitchRow(
+                    title = "ロック画面中はクイック設定で自動実行を試行（推奨）",
+                    subtitle = "画面ロック中でもクイック設定パネルから直接切替を試みます（失敗時のみロック解除待ちへフォールバック）",
+                    checked = settings.allowQuickSettingsOnLockScreen,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(allowQuickSettingsOnLockScreen = v) } }
+                )
+
+                SettingSwitchRow(
                     title = "操作完了後にホーム画面へ戻る",
                     subtitle = "設定画面を自動で閉じます",
                     checked = settings.returnHomeAfterAccessibility,
@@ -223,8 +230,8 @@ fun SettingsTab(
                 )
 
                 SettingSwitchRow(
-                    title = "画面ロック中は解除待ちにして自動再実行",
-                    subtitle = "非Rootでロック中の場合、ロック解除した瞬間に保留中の切替を実行します",
+                    title = "ロック解除が必要な場合は解除後に自動再実行",
+                    subtitle = "ロック画面から操作できなかった場合、ロック解除した瞬間に保留中の切替を実行します",
                     checked = settings.deferWhileKeyguardLocked,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(deferWhileKeyguardLocked = v) } }
                 )
