@@ -298,4 +298,45 @@ class AccessibilityNodeMatcherTest {
         assertTrue(turnWifiOn is MatchDecision.ClickToggle)
         assertEquals(22, (turnWifiOn as MatchDecision.ClickToggle).targetNodeId)
     }
+
+    @Test
+    fun prioritizesWifiSwitchRowOverNonSwitchWifiButtonAndPreservesNodeIdOnAlreadyInTargetState() {
+        val internetDialog = UiNodeSnapshot(
+            nodeId = 1,
+            children = listOf(
+                // Switch 無しのボタンが先に出てきても誤って NavigateIntoSubscreen にしない
+                UiNodeSnapshot(
+                    nodeId = 10,
+                    isClickable = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 11, text = "Wi-Fi を共有")
+                    )
+                ),
+                // 本命の Wi-Fi トグル行
+                UiNodeSnapshot(
+                    nodeId = 20,
+                    isClickable = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 21, text = "Wi\u2011Fi"),
+                        UiNodeSnapshot(
+                            nodeId = 22,
+                            className = "android.widget.Switch",
+                            isCheckable = true,
+                            isChecked = false,
+                            isClickable = true
+                        )
+                    )
+                )
+            )
+        )
+
+        val decision = AccessibilityNodeMatcher.matchSettingsToggle(
+            root = internetDialog,
+            desiredEnabled = false,
+            keywords = AccessibilityNodeMatcher.DEFAULT_WIFI_DIALOG_KEYWORDS,
+            excludedKeywords = AccessibilityNodeMatcher.WIFI_DIALOG_EXCLUDED_KEYWORDS
+        )
+        assertTrue(decision is MatchDecision.AlreadyInTargetState)
+        assertEquals(22, (decision as MatchDecision.AlreadyInTargetState).targetNodeId)
+    }
 }

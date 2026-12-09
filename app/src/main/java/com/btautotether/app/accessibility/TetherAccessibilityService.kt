@@ -431,8 +431,23 @@ class TetherAccessibilityService : AccessibilityService() {
 
                 when (decision) {
                     is MatchDecision.AlreadyInTargetState -> {
-                        if (!strictStateVerification || verifyState() == desiredEnabled) {
+                        if (verifyState() == desiredEnabled) {
                             return ActionResult.Success("$targetName 既に目標状態 (${decision.label})")
+                        }
+                        // 実状態 (WifiManager 等) がまだ目標と異なる場合は UI ノードの checked 誤読を防ぎ強制タップ
+                        val targetNode = decision.targetNodeId?.let { nodeMap[it] }
+                        if (targetNode != null) {
+                            logInfo("$targetName: UI状態と実状態が不一致のため強制タップ (${decision.label})")
+                            if (clickNodeOrParent(targetNode)) {
+                                repeat(7) {
+                                    delay(500L)
+                                    if (verifyState() == desiredEnabled) {
+                                        return ActionResult.Success("$targetName 切替成功 (${decision.label})")
+                                    }
+                                }
+                                val diag = logQuickSettingsDiagnostics("$targetName 強制タップ後も未変化")
+                                return ActionResult.Failed("$targetName 切替を確認できませんでした ($diag)")
+                            }
                         }
                     }
 
@@ -445,10 +460,11 @@ class TetherAccessibilityService : AccessibilityService() {
                                     return ActionResult.Success("$targetName 切替成功 (${decision.label})")
                                 }
                             }
+                            val diag = logQuickSettingsDiagnostics("$targetName タップ後も未変化")
                             return if (strictStateVerification) {
-                                ActionResult.Failed("$targetName 操作後に状態変化を確認できませんでした（ロック解除が必要な可能性があります）")
+                                ActionResult.Failed("$targetName 操作後に状態変化を確認できませんでした（ロック解除が必要な可能性があります / $diag）")
                             } else {
-                                ActionResult.Success("$targetName トグル操作実行 (${decision.label})")
+                                ActionResult.Failed("$targetName 操作後に状態変化を確認できませんでした ($diag)")
                             }
                         }
                     }
@@ -539,16 +555,10 @@ class TetherAccessibilityService : AccessibilityService() {
                         )
                     ) {
                         is MatchDecision.AlreadyInTargetState -> {
-                            if (!strictStateVerification || verifyState() == desiredEnabled) {
+                            if (verifyState() == desiredEnabled) {
                                 return ActionResult.Success("クイック設定: 既に目標状態 (${decision.label})") to swipedPages
                             }
-                            val forceClick = AccessibilityNodeMatcher.matchQuickSettingsTile(
-                                root = snapshot,
-                                desiredEnabled = !desiredEnabled,
-                                keywords = keywords,
-                                excludedKeywords = excludedKeywords
-                            )
-                            val node = (forceClick as? MatchDecision.ClickToggle)?.let { nodeMap[it.targetNodeId] }
+                            val node = decision.targetNodeId?.let { nodeMap[it] }
                             if (node?.let { clickNodeOrParent(it) } == true) {
                                 repeat(6) {
                                     delay(500L)

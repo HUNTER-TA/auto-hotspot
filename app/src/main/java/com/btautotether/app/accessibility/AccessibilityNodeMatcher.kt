@@ -24,8 +24,11 @@ data class UiNodeSnapshot(
 }
 
 sealed class MatchDecision {
-    /** 既に目標状態になっているためクリック不要 */
-    data class AlreadyInTargetState(val label: String) : MatchDecision()
+    /** 既に目標状態になっているためクリック不要（実状態と矛盾する場合は targetNodeId を強制クリック可能） */
+    data class AlreadyInTargetState(
+        val label: String,
+        val targetNodeId: Int? = null
+    ) : MatchDecision()
 
     /** 目標状態へ切り替えるため、対象ノードをクリックすべき */
     data class ClickToggle(val targetNodeId: Int, val label: String) : MatchDecision()
@@ -139,7 +142,7 @@ object AccessibilityNodeMatcher {
             if (switches.size == 1) {
                 val sw = switches.first()
                 return if (sw.isChecked == desiredEnabled) {
-                    MatchDecision.AlreadyInTargetState(sw.combinedLabels().firstOrNull() ?: "Switch")
+                    MatchDecision.AlreadyInTargetState(sw.combinedLabels().firstOrNull() ?: "Switch", sw.nodeId)
                 } else {
                     MatchDecision.ClickToggle(sw.nodeId, sw.combinedLabels().firstOrNull() ?: "Switch")
                 }
@@ -155,7 +158,7 @@ object AccessibilityNodeMatcher {
         keyword: String,
         excludedKeywords: List<String>
     ): MatchDecision? {
-        // 1. ノード自身がラベル一致かつ checkable（MainSwitchBar 等）
+        // 1. ノード自身がラベル一致かつ checkable（MainSwitchBar / Switch 単体）
         val selfCheckable = dfsFind(root) { n ->
             n.isCheckable &&
                 n.isEnabled &&
@@ -164,39 +167,40 @@ object AccessibilityNodeMatcher {
         }
         if (selfCheckable != null) {
             return if (selfCheckable.isChecked == desiredEnabled) {
-                MatchDecision.AlreadyInTargetState(keyword)
+                MatchDecision.AlreadyInTargetState(keyword, selfCheckable.nodeId)
             } else {
                 MatchDecision.ClickToggle(selfCheckable.nodeId, keyword)
             }
         }
 
-        // 2. キーワードを含み、かつ除外キーワードを含まない「最も深いクリック可能な行」を探索
-        val deepestClickableRow = findDeepestClickableContainingKeyword(root, keyword, excludedKeywords)
-        if (deepestClickableRow != null) {
-            val switchesInRow = collectCheckableSwitches(deepestClickableRow)
-            if (switchesInRow.size == 1) {
-                val sw = switchesInRow.first()
-                return if (sw.isChecked == desiredEnabled) {
-                    MatchDecision.AlreadyInTargetState(keyword)
-                } else {
-                    val clickTarget = if (sw.isClickable && sw.isEnabled) sw.nodeId else deepestClickableRow.nodeId
-                    MatchDecision.ClickToggle(clickTarget, keyword)
-                }
-            }
-            if (switchesInRow.isEmpty()) {
-                return MatchDecision.NavigateIntoSubscreen(deepestClickableRow.nodeId, keyword)
+        // 2. キーワードを含み「Switch をちょうど1つ内包する」最も深いクリック可能な行を最優先で探索
+        //    （InternetDialog 内に Switch 無しの「Wi-Fi設定」等があってもトグル行を確実に優先する）
+        val rowWithSwitch = findDeepestClickableWithSingleSwitch(root, keyword, excludedKeywords)
+        if (rowWithSwitch != null) {
+            val (row, sw) = rowWithSwitch
+            val clickTarget = if (sw.isClickable && sw.isEnabled) sw.nodeId else row.nodeId
+            return if (sw.isChecked == desiredEnabled) {
+                MatchDecision.AlreadyInTargetState(keyword, clickTarget)
+            } else {
+                MatchDecision.ClickToggle(clickTarget, keyword)
             }
         }
 
-        // 3. クリック可能でない行コンテナの最小一致を探索
+        // 3. クリック可能でない行コンテナ（LinearLayout内にTextView + Switch等）の最小一致を探索
         val containerMatch = searchNonRowContainerWithSwitch(root, keyword, excludedKeywords)
         if (containerMatch != null) {
             val (clickId, sw) = containerMatch
             return if (sw.isChecked == desiredEnabled) {
-                MatchDecision.AlreadyInTargetState(keyword)
+                MatchDecision.AlreadyInTargetState(keyword, clickId)
             } else {
                 MatchDecision.ClickToggle(clickId, keyword)
             }
+        }
+
+        // 4. Switch を持たないクリック可能行 → サブ画面へのナビゲーション行（例: Pixelの「Wi-Fi アクセスポイント」行）
+        val deepestClickableRow = findDeepestClickableContainingKeyword(root, keyword, excludedKeywords)
+        if (deepestClickableRow != null && collectCheckableSwitches(deepestClickableRow).isEmpty()) {
+            return MatchDecision.NavigateIntoSubscreen(deepestClickableRow.nodeId, keyword)
         }
 
         return null
@@ -219,7 +223,7 @@ object AccessibilityNodeMatcher {
             if (tileContainer != null) {
                 val currentState = inferTileStateDeep(tileContainer)
                 if (currentState != null && currentState == desiredEnabled) {
-                    return MatchDecision.AlreadyInTargetState(keyword)
+                    return MatchDecision.AlreadyInTargetState(keyword, tileContainer.nodeId)
                 }
                 return MatchDecision.ClickToggle(tileContainer.nodeId, keyword)
             }
@@ -234,7 +238,7 @@ object AccessibilityNodeMatcher {
         val (node, label) = best
         val currentState = inferTileStateDeep(node)
         if (currentState != null && currentState == desiredEnabled) {
-            return MatchDecision.AlreadyInTargetState(label)
+            return MatchDecision.AlreadyInTargetState(label, node.nodeId)
         }
         return MatchDecision.ClickToggle(node.nodeId, label)
     }
@@ -325,6 +329,31 @@ object AccessibilityNodeMatcher {
         return null
     }
 
+    private fun findDeepestClickableWithSingleSwitch(
+        node: UiNodeSnapshot,
+        keyword: String,
+        excludedKeywords: List<String>
+    ): Pair<UiNodeSnapshot, UiNodeSnapshot>? {
+        for (child in node.children) {
+            val deeper = findDeepestClickableWithSingleSwitch(child, keyword, excludedKeywords)
+            if (deeper != null) return deeper
+        }
+        val clickableChildRows = node.children.count { it.isClickable && !it.isCheckable }
+        if (clickableChildRows >= 2) return null
+
+        if (node.isClickable &&
+            node.isEnabled &&
+            subtreeMatchesKeyword(node, keyword) &&
+            !subtreeMatchesAnyKeyword(node, excludedKeywords)
+        ) {
+            val switches = collectCheckableSwitches(node)
+            if (switches.size == 1) {
+                return node to switches.first()
+            }
+        }
+        return null
+    }
+
     private fun findDeepestClickableContainingKeyword(
         node: UiNodeSnapshot,
         keyword: String,
@@ -394,18 +423,24 @@ object AccessibilityNodeMatcher {
     }
 
     private fun collectCheckableSwitches(node: UiNodeSnapshot): List<UiNodeSnapshot> {
-        val result = mutableListOf<UiNodeSnapshot>()
+        val checkableNodes = mutableListOf<UiNodeSnapshot>()
+        val classMatchedNodes = mutableListOf<UiNodeSnapshot>()
         fun walk(n: UiNodeSnapshot) {
-            val isSwitchClass = n.className?.contains("Switch", ignoreCase = true) == true ||
-                n.className?.contains("CheckBox", ignoreCase = true) == true ||
-                n.className?.contains("ToggleButton", ignoreCase = true) == true
-            if (n.isCheckable || isSwitchClass) {
-                result += n
+            if (n.isCheckable) {
+                checkableNodes += n
+            } else {
+                val isSwitchClass = n.className?.contains("Switch", ignoreCase = true) == true ||
+                    n.className?.contains("CheckBox", ignoreCase = true) == true ||
+                    n.className?.contains("ToggleButton", ignoreCase = true) == true
+                if (isSwitchClass) {
+                    classMatchedNodes += n
+                }
             }
             n.children.forEach(::walk)
         }
         walk(node)
-        return result
+        // 実際に isCheckable=true な Switch を最優先し、見つからないときのみクラス名一致を使う
+        return if (checkableNodes.isNotEmpty()) checkableNodes else classMatchedNodes
     }
 
     private fun subtreeMatchesKeyword(node: UiNodeSnapshot, keyword: String): Boolean {
