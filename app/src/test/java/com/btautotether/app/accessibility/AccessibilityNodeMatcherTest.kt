@@ -390,4 +390,27 @@ class AccessibilityNodeMatcherTest {
         )
         assertEquals(null, noMatch)
     }
+
+    @Test
+    fun infersAndroid16SplitWifiTileOnAndOffStatesFromRealPixelLabels() {
+        val tileOn = UiNodeSnapshot(
+            nodeId = 10,
+            isClickable = true,
+            children = listOf(
+                UiNodeSnapshot(nodeId = 11, text = "ON"),
+                UiNodeSnapshot(nodeId = 12, contentDescription = "Wi-Fi,Air-HUNTER_Prv")
+            )
+        )
+        val tileOff = UiNodeSnapshot(
+            nodeId = 20,
+            isClickable = true,
+            children = listOf(
+                UiNodeSnapshot(nodeId = 21, text = "OFF"),
+                UiNodeSnapshot(nodeId = 22, contentDescription = "Wi-Fi,利用できるネットワークがあります")
+            )
+        )
+
+        assertEquals(true, AccessibilityNodeMatcher.inferTileStateDeep(tileOn))
+        assertEquals(false, AccessibilityNodeMatcher.inferTileStateDeep(tileOff))
+    }
 }

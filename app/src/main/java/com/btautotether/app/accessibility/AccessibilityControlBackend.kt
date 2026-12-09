@@ -156,13 +156,26 @@ class AccessibilityControlBackend(
     }
 
     override suspend fun setWifiEnabled(enabled: Boolean): ActionResult {
-        if (inspector.isWifiEnabled() == enabled) {
+        val settings = settingsRepository.current()
+        val locked = inspector.isKeyguardLocked()
+        val effectiveStyle = if (locked) {
+            AccessibilityOperationStyle.QUICK_SETTINGS
+        } else {
+            settings.accessibilityStyle
+        }
+
+        // Android 16 の独立 Wi-Fi タイルは UI 上 OFF でも isWifiEnabled=true を返すことがあるため、
+        // クイック設定で Wi-Fi ON へ戻す場合はタイル自身の ON/OFF 表示を確認する
+        val canPreSkip = if (effectiveStyle == AccessibilityOperationStyle.QUICK_SETTINGS && enabled) {
+            false
+        } else {
+            inspector.isWifiEnabled() == enabled
+        }
+        if (canPreSkip) {
             logs.info(TAG, "Wi-Fiは既に ${if (enabled) "ON" else "OFF"} のため画面操作をスキップ")
             return ActionResult.Success("Wi-Fi既に目標状態")
         }
 
-        val settings = settingsRepository.current()
-        val locked = inspector.isKeyguardLocked()
         if (locked && !settings.allowQuickSettingsOnLockScreen) {
             return if (settings.deferWhileKeyguardLocked) {
                 ActionResult.DeferredUntilUnlock("画面ロック中のためWi-Fi操作を保留")
@@ -173,12 +186,6 @@ class AccessibilityControlBackend(
 
         val service = TetherAccessibilityService.instance
             ?: return ActionResult.Failed("ユーザー補助サービスが有効になっていません")
-
-        val effectiveStyle = if (locked) {
-            AccessibilityOperationStyle.QUICK_SETTINGS
-        } else {
-            settings.accessibilityStyle
-        }
 
         logs.info(
             TAG,

@@ -83,7 +83,10 @@ class TetherAccessibilityService : AccessibilityService() {
         returnHomeAfter: Boolean
     ): List<ActionResult> = actionMutex.withLock {
         if (steps.isEmpty()) return emptyList()
-        if (steps.all { it.verifyState() == it.desiredEnabled }) {
+        // Android 16 の独立 Wi-Fi タイルは UI 上 OFF でも WifiManager.isWifiEnabled が true を返すことがあるため、
+        // Wi-Fi 切替ステップが含まれる場合はパネル上でタイル自身の ON/OFF 表示を確認する
+        val hasWifiStep = steps.any { it is QuickSettingsBatchStep.ToggleWifi }
+        if (!hasWifiStep && steps.all { it.verifyState() == it.desiredEnabled }) {
             return steps.map { ActionResult.Success("既に目標状態") }
         }
 
@@ -110,7 +113,14 @@ class TetherAccessibilityService : AccessibilityService() {
 
         try {
             for ((index, step) in steps.withIndex()) {
-                if (step.verifyState() == step.desiredEnabled) {
+                // テザリング側は実状態が目標と一致していればスキップ可。
+                // Wi-Fi 側は Android 16 でタイル OFF でも isWifiEnabled=true のケースがあるため、
+                // desiredEnabled=true のときは必ずタイル自身の ON/OFF 表示も確認する
+                val canPreSkip = when (step) {
+                    is QuickSettingsBatchStep.ToggleHotspot -> step.verifyState() == step.desiredEnabled
+                    is QuickSettingsBatchStep.ToggleWifi -> !step.desiredEnabled && !step.verifyState()
+                }
+                if (canPreSkip) {
                     results[index] = ActionResult.Success("既に目標状態")
                     continue
                 }
@@ -201,7 +211,7 @@ class TetherAccessibilityService : AccessibilityService() {
             isQuickSettings = style == AccessibilityOperationStyle.QUICK_SETTINGS,
             returnHomeAfter = returnHomeAfter
         ) {
-            if (verifyState() == desiredEnabled) {
+            if (style != AccessibilityOperationStyle.QUICK_SETTINGS && verifyState() == desiredEnabled) {
                 return@runWithSessionLock ActionResult.Success("既に目標状態 (Wi-Fi=${desiredEnabled})")
             }
 
@@ -600,35 +610,35 @@ class TetherAccessibilityService : AccessibilityService() {
         logInfo("QS Wi-Fiタイル検出: [$label] bounds=$bounds dedicated=$isDedicatedWifiTile")
 
         if (isDedicatedWifiTile) {
-            // 1. まずタイル内の左トグル子要素（ON/OFF/Switch/isCheckable）を探してクリック
-            val toggleChild = findDirectToggleChild(foundNode)
-            if (toggleChild != null) {
-                val childBounds = Rect().also { toggleChild.getBoundsInScreen(it) }
-                logInfo("QS独立Wi-Fiトグル子要素タップ: desc=${toggleChild.contentDescription} text=${toggleChild.text} bounds=$childBounds")
-                if (toggleChild.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    if (waitForState(verifyState, desiredEnabled, attempts = 5, intervalMs = 450L)) {
-                        return ActionResult.Success("クイック設定Wi-Fiタイル切替成功 ($label)") to swipedPages
-                    }
-                }
+            val initialTileState = queryDedicatedWifiTileState(qsKeywords)
+            logInfo("QS独立Wi-Fiタイル現在表示: ${initialTileState?.let { if (it) "ON" else "OFF" } ?: "不明"} -> 目標=${if (desiredEnabled) "ON" else "OFF"}")
+
+            if (initialTileState == desiredEnabled) {
+                return ActionResult.Success("クイック設定Wi-Fiタイル既に目標状態 ($label)") to swipedPages
             }
 
-            // 2. Android 16 2x1 デュアルターゲットタイルは左端アイコン領域の物理タップで直接 ON/OFF トグルする
+            // Android 16 の独立 Wi-Fi タイル（1x1 / 2x1 デュアルターゲット）は
+            // 左端アイコン領域の 1 回物理タップで即座に ON/OFF 切替できる
             if (!bounds.isEmpty) {
                 val tapX = minOf(bounds.left + bounds.height() * 0.5f, bounds.exactCenterX())
                 val tapY = bounds.exactCenterY()
-                logInfo("QS独立Wi-Fi左アイコン領域を物理タップ: x=${tapX.toInt()}, y=${tapY.toInt()}")
+                logInfo("QS独立Wi-Fiアイコン領域を物理タップ: x=${tapX.toInt()}, y=${tapY.toInt()}")
                 performTap(tapX, tapY)
-                if (waitForState(verifyState, desiredEnabled, attempts = 6, intervalMs = 450L)) {
-                    return ActionResult.Success("クイック設定Wi-Fi直接タップ切替成功 ($label)") to swipedPages
-                }
-            }
-
-            // 3. もし左タップで変わらず、タイル全体クリックでダイアログが開く機種ならそれを試行
-            if (clickNodeOrParent(foundNode)) {
-                if (waitForState(verifyState, desiredEnabled, attempts = 4, intervalMs = 450L)) {
+                if (waitForDedicatedWifiState(qsKeywords, verifyState, desiredEnabled, attempts = 8, intervalMs = 350L)) {
                     return ActionResult.Success("クイック設定Wi-Fiタイル切替成功 ($label)") to swipedPages
                 }
             }
+
+            // 物理タップで切り替わらなかった場合のみ子トグル要素クリックを1回フォールバック試行
+            val toggleChild = findDirectToggleChild(foundNode)
+            if (toggleChild != null && toggleChild.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                if (waitForDedicatedWifiState(qsKeywords, verifyState, desiredEnabled, attempts = 6, intervalMs = 350L)) {
+                    return ActionResult.Success("クイック設定Wi-Fi子要素切替成功 ($label)") to swipedPages
+                }
+            }
+
+            val diag = logQuickSettingsDiagnostics("QS独立Wi-Fi切替未確認")
+            return ActionResult.Failed("クイック設定Wi-Fiタイルの切替を確認できませんでした ($diag)") to swipedPages
         } else {
             // 従来の統合「インターネット」タイル: タップしてダイアログを開く
             logInfo("QSインターネットタイルタップ: [$label]")
@@ -639,7 +649,7 @@ class TetherAccessibilityService : AccessibilityService() {
             }
         }
 
-        // ダイアログが開いている場合はダイアログ内の Wi-Fi スイッチを切替
+        // 統合インターネットタイル経由でダイアログが開いている場合はダイアログ内の Wi-Fi スイッチを切替
         val dialogRes = executeSettingsToggleLoop(
             desiredEnabled = desiredEnabled,
             keywords = wifiDialogKeywords,
@@ -650,14 +660,56 @@ class TetherAccessibilityService : AccessibilityService() {
             verifyState = verifyState,
             targetName = "Wi-Fi"
         )
-        // インターネットダイアログが開いていた場合のみ閉じる（QSパネルが開いたままなら閉じない）
         if (clickDoneButtonIfPresent()) {
             delay(350L)
-        } else if (dialogRes is ActionResult.Success && !isDedicatedWifiTile) {
+        } else if (dialogRes is ActionResult.Success) {
             performGlobalAction(GLOBAL_ACTION_BACK)
             delay(350L)
         }
         return dialogRes to swipedPages
+    }
+
+    private fun queryDedicatedWifiTileState(qsKeywords: List<String>): Boolean? {
+        for (rootInfo in collectCandidateRoots()) {
+            val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
+            val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
+            val found = AccessibilityNodeMatcher.findQuickSettingsTileNode(
+                root = snapshot,
+                keywords = qsKeywords,
+                excludedKeywords = AccessibilityNodeMatcher.QS_INTERNET_EXCLUDED_KEYWORDS
+            ) ?: continue
+            val matchedSnapshot = findSnapshotById(snapshot, found.first) ?: continue
+            return AccessibilityNodeMatcher.inferTileStateDeep(matchedSnapshot)
+        }
+        return null
+    }
+
+    private fun findSnapshotById(root: UiNodeSnapshot, id: Int): UiNodeSnapshot? {
+        if (root.nodeId == id) return root
+        for (child in root.children) {
+            findSnapshotById(child, id)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun waitForDedicatedWifiState(
+        qsKeywords: List<String>,
+        verifyState: () -> Boolean,
+        desiredEnabled: Boolean,
+        attempts: Int,
+        intervalMs: Long
+    ): Boolean {
+        repeat(attempts) {
+            delay(intervalMs)
+            val tileState = queryDedicatedWifiTileState(qsKeywords)
+            if (tileState == desiredEnabled) {
+                return true
+            }
+            if (tileState == null && verifyState() == desiredEnabled) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun findDirectToggleChild(tileNode: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -684,19 +736,6 @@ class TetherAccessibilityService : AccessibilityService() {
             child.getBoundsInScreen(r)
             r.left
         }
-    }
-
-    private suspend fun waitForState(
-        verifyState: () -> Boolean,
-        desiredEnabled: Boolean,
-        attempts: Int,
-        intervalMs: Long
-    ): Boolean {
-        repeat(attempts) {
-            delay(intervalMs)
-            if (verifyState() == desiredEnabled) return true
-        }
-        return false
     }
 
     private suspend fun findQuickSettingsNodeWithOffset(
