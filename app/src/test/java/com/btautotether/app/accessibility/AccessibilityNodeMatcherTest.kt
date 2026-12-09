@@ -201,4 +201,52 @@ class AccessibilityNodeMatcherTest {
         assertTrue(btDecision is MatchDecision.ClickToggle)
         assertEquals(10, (btDecision as MatchDecision.ClickToggle).targetNodeId)
     }
+
+    @Test
+    fun matchesPixelQSTileContainerWithChildLabelAndStateText() {
+        // Pixel Android 15/16 の QSTileViewImpl 構造を再現:
+        // 親タイル (node 40) が clickable で、子 TextView にラベルと状態が分かれている
+        val qsRoot = UiNodeSnapshot(
+            nodeId = 1,
+            children = listOf(
+                UiNodeSnapshot(
+                    nodeId = 40,
+                    className = "android.widget.LinearLayout",
+                    isClickable = true,
+                    isEnabled = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 41, text = "アクセス ポイント"),
+                        UiNodeSnapshot(nodeId = 42, text = "オフ")
+                    )
+                ),
+                UiNodeSnapshot(
+                    nodeId = 50,
+                    className = "android.widget.LinearLayout",
+                    isClickable = true,
+                    isEnabled = true,
+                    children = listOf(
+                        UiNodeSnapshot(nodeId = 51, text = "インターネット"),
+                        UiNodeSnapshot(nodeId = 52, text = "MyHomeWiFi")
+                    )
+                )
+            )
+        )
+
+        val turnOn = AccessibilityNodeMatcher.matchQuickSettingsTile(
+            root = qsRoot,
+            desiredEnabled = true,
+            keywords = AccessibilityNodeMatcher.DEFAULT_HOTSPOT_KEYWORDS,
+            excludedKeywords = AccessibilityNodeMatcher.WIFI_HOTSPOT_EXCLUDED_KEYWORDS
+        )
+        assertTrue(turnOn is MatchDecision.ClickToggle)
+        assertEquals(40, (turnOn as MatchDecision.ClickToggle).targetNodeId)
+
+        val alreadyOff = AccessibilityNodeMatcher.matchQuickSettingsTile(
+            root = qsRoot,
+            desiredEnabled = false,
+            keywords = AccessibilityNodeMatcher.DEFAULT_HOTSPOT_KEYWORDS,
+            excludedKeywords = AccessibilityNodeMatcher.WIFI_HOTSPOT_EXCLUDED_KEYWORDS
+        )
+        assertTrue(alreadyOff is MatchDecision.AlreadyInTargetState)
+    }
 }

@@ -1,8 +1,10 @@
 package com.btautotether.app.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
+import android.graphics.Path
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -11,12 +13,14 @@ import com.btautotether.app.BTAutoTetherApp
 import com.btautotether.app.domain.AccessibilityOperationStyle
 import com.btautotether.app.domain.ActionResult
 import com.btautotether.app.domain.TetheringType
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -86,18 +90,18 @@ class TetherAccessibilityService : AccessibilityService() {
                 }
 
                 AccessibilityOperationStyle.QUICK_SETTINGS -> {
-                    performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-                    delay(750L)
+                    openQuickSettingsPanel(isLockScreen)
 
                     // Pixel 9a のクイック設定では「インターネット」タイルをタップすると Wi-Fi トグル付きダイアログが開く
                     val qsKeywords = AccessibilityNodeMatcher.buildKeywords(
                         customKeywords,
                         listOf("インターネット", "Internet", "Wi-Fi")
                     )
-                    val tapTile = clickQuickSettingsNode(qsKeywords, retryExpandOnMiss = true)
+                    val tapTile = clickQuickSettingsNode(qsKeywords, isLockScreen = isLockScreen)
                     if (!tapTile) {
+                        val diag = logQuickSettingsDiagnostics("Wi-Fi/インターネット探索失敗")
                         return@runWithSessionLock ActionResult.Failed(
-                            "クイック設定にインターネット/Wi-Fiタイルが見つかりません（1ページ目に配置してください）"
+                            "クイック設定にインターネット/Wi-Fiタイルが見つかりません ($diag)"
                         )
                     }
                     delay(750L)
@@ -180,12 +184,12 @@ class TetherAccessibilityService : AccessibilityService() {
                 }
 
                 AccessibilityOperationStyle.QUICK_SETTINGS -> {
-                    performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-                    delay(750L)
+                    openQuickSettingsPanel(isLockScreen)
                     executeQuickSettingsToggleLoop(
                         desiredEnabled = desiredEnabled,
                         keywords = keywords,
                         excludedKeywords = excludedKeywords,
+                        isLockScreen = isLockScreen,
                         strictStateVerification = isLockScreen,
                         verifyState = verifyState
                     )
@@ -311,136 +315,233 @@ class TetherAccessibilityService : AccessibilityService() {
         }
     }
 
+    private suspend fun openQuickSettingsPanel(isLockScreen: Boolean) {
+        val ok = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        logInfo("QS展開: GLOBAL_ACTION_QUICK_SETTINGS=$ok (lockScreen=$isLockScreen)")
+        delay(750L)
+        if (!ok || collectCandidateRoots().isEmpty()) {
+            // ロック画面等で GLOBAL_ACTION が効かなかった場合、画面上部からの下スワイプで展開を試行
+            logInfo("QS展開フォールバック: 上部から下スワイプを実行")
+            performSwipe(0.5f, 0.02f, 0.5f, 0.65f, 260L)
+            delay(500L)
+            performSwipe(0.5f, 0.15f, 0.5f, 0.70f, 260L)
+            delay(600L)
+        }
+    }
+
     private suspend fun executeQuickSettingsToggleLoop(
         desiredEnabled: Boolean,
         keywords: List<String>,
         excludedKeywords: List<String> = emptyList(),
+        isLockScreen: Boolean,
         strictStateVerification: Boolean,
         verifyState: () -> Boolean
     ): ActionResult {
-        var retriedExpand = false
-        val deadlineMs = System.currentTimeMillis() + 6500L
-
-        while (System.currentTimeMillis() < deadlineMs) {
+        var step = 0
+        // ステップ: 0=1ページ目, 1=再展開確認, 2=左スワイプ(2ページ目), 3=左スワイプ(3ページ目)
+        while (step <= 3) {
             if (verifyState() == desiredEnabled) {
                 return ActionResult.Success("クイック設定: テザリング切替確認完了")
             }
 
-            val roots = collectCandidateRoots()
-            for (rootInfo in roots) {
-                val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
-                val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
-                when (
-                    val decision = AccessibilityNodeMatcher.matchQuickSettingsTile(
-                        root = snapshot,
-                        desiredEnabled = desiredEnabled,
-                        keywords = keywords,
-                        excludedKeywords = excludedKeywords
-                    )
-                ) {
-                    is MatchDecision.AlreadyInTargetState -> {
-                        if (!strictStateVerification || verifyState() == desiredEnabled) {
-                            return ActionResult.Success("クイック設定: 既に目標状態 (${decision.label})")
-                        }
-                        // 実状態とタイル推定が食い違う場合は念のためクリックを試行
-                        val forceClick = AccessibilityNodeMatcher.matchQuickSettingsTile(
+            // 各ページで最大 3 回ポーリング（描画反映待ち）
+            repeat(3) {
+                val roots = collectCandidateRoots()
+                for (rootInfo in roots) {
+                    val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
+                    val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
+                    when (
+                        val decision = AccessibilityNodeMatcher.matchQuickSettingsTile(
                             root = snapshot,
-                            desiredEnabled = !desiredEnabled,
+                            desiredEnabled = desiredEnabled,
                             keywords = keywords,
                             excludedKeywords = excludedKeywords
                         )
-                        val node = (forceClick as? MatchDecision.ClickToggle)?.let { nodeMap[it.targetNodeId] }
-                        if (node?.let { clickNodeOrParent(it) } == true) {
-                            repeat(6) {
-                                delay(500L)
-                                if (verifyState() == desiredEnabled) {
-                                    return ActionResult.Success("クイック設定タイル切替成功 (${decision.label})")
-                                }
+                    ) {
+                        is MatchDecision.AlreadyInTargetState -> {
+                            if (!strictStateVerification || verifyState() == desiredEnabled) {
+                                return ActionResult.Success("クイック設定: 既に目標状態 (${decision.label})")
                             }
-                            return ActionResult.Failed("クイック設定タップ後にテザリング状態が変化しませんでした（ロック解除が必要な可能性があります）")
-                        }
-                    }
-
-                    is MatchDecision.ClickToggle -> {
-                        val target = nodeMap[decision.targetNodeId]
-                        if (target?.let { clickNodeOrParent(it) } == true) {
-                            repeat(6) {
-                                delay(500L)
-                                if (verifyState() == desiredEnabled) {
-                                    return ActionResult.Success("クイック設定タイル切替成功 (${decision.label})")
+                            val forceClick = AccessibilityNodeMatcher.matchQuickSettingsTile(
+                                root = snapshot,
+                                desiredEnabled = !desiredEnabled,
+                                keywords = keywords,
+                                excludedKeywords = excludedKeywords
+                            )
+                            val node = (forceClick as? MatchDecision.ClickToggle)?.let { nodeMap[it.targetNodeId] }
+                            if (node?.let { clickNodeOrParent(it) } == true) {
+                                repeat(6) {
+                                    delay(500L)
+                                    if (verifyState() == desiredEnabled) {
+                                        return ActionResult.Success("クイック設定タイル切替成功 (${decision.label})")
+                                    }
                                 }
-                            }
-                            return if (strictStateVerification) {
-                                ActionResult.Failed("クイック設定タップ後にテザリング状態が変化しませんでした（ロック解除が必要な可能性があります）")
-                            } else {
-                                ActionResult.Success("クイック設定タイル操作実行 (${decision.label})")
+                                return ActionResult.Failed("クイック設定タップ後にテザリング状態が変化しませんでした（ロック解除が必要な可能性があります）")
                             }
                         }
-                    }
 
-                    else -> Unit
+                        is MatchDecision.ClickToggle -> {
+                            val target = nodeMap[decision.targetNodeId]
+                            if (target?.let { clickNodeOrParent(it) } == true) {
+                                repeat(6) {
+                                    delay(500L)
+                                    if (verifyState() == desiredEnabled) {
+                                        return ActionResult.Success("クイック設定タイル切替成功 (${decision.label})")
+                                    }
+                                }
+                                return if (strictStateVerification) {
+                                    ActionResult.Failed("クイック設定タップ後にテザリング状態が変化しませんでした（ロック解除が必要な可能性があります）")
+                                } else {
+                                    ActionResult.Success("クイック設定タイル操作実行 (${decision.label})")
+                                }
+                            }
+                        }
+
+                        else -> Unit
+                    }
+                }
+                delay(300L)
+            }
+
+            when (step) {
+                0 -> {
+                    // 1段目しか開いていない場合に備えて2段目を展開
+                    performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                    delay(550L)
+                }
+
+                1, 2 -> {
+                    // クイック設定の次ページへ左スワイプして探索
+                    logInfo("QS ページ${step + 1}へ左スワイプしてアクセスポイントタイルを探索します")
+                    performSwipe(0.85f, 0.32f, 0.15f, 0.32f, 260L)
+                    delay(550L)
                 }
             }
-
-            if (!retriedExpand) {
-                retriedExpand = true
-                performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-                delay(650L)
-            } else {
-                delay(350L)
-            }
+            step++
         }
 
         return if (verifyState() == desiredEnabled) {
             ActionResult.Success("クイック設定: テザリング切替確認完了")
         } else {
-            ActionResult.Failed("クイック設定に「アクセスポイント」タイルが見つかりませんでした（1ページ目に配置してください）")
+            val diag = logQuickSettingsDiagnostics("アクセスポイント探索失敗 (lockScreen=$isLockScreen)")
+            ActionResult.Failed("クイック設定にアクセスポイントタイルが見つかりませんでした ($diag)")
         }
     }
 
     private suspend fun clickQuickSettingsNode(
         keywords: List<String>,
-        retryExpandOnMiss: Boolean
+        isLockScreen: Boolean
     ): Boolean {
-        var retried = false
-        repeat(6) {
-            val roots = collectCandidateRoots()
-            for (rootInfo in roots) {
-                val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
-                val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
-                val decision = AccessibilityNodeMatcher.matchQuickSettingsTile(
-                    root = snapshot,
-                    desiredEnabled = true,
-                    keywords = keywords
-                )
-                val targetId = when (decision) {
-                    is MatchDecision.ClickToggle -> decision.targetNodeId
-                    is MatchDecision.AlreadyInTargetState -> {
-                        val alt = AccessibilityNodeMatcher.matchQuickSettingsTile(
-                            root = snapshot,
-                            desiredEnabled = false,
-                            keywords = keywords
-                        )
-                        (alt as? MatchDecision.ClickToggle)?.targetNodeId
+        var step = 0
+        while (step <= 2) {
+            repeat(3) {
+                val roots = collectCandidateRoots()
+                for (rootInfo in roots) {
+                    val nodeMap = HashMap<Int, AccessibilityNodeInfo>()
+                    val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), nodeMap)
+                    val decision = AccessibilityNodeMatcher.matchQuickSettingsTile(
+                        root = snapshot,
+                        desiredEnabled = true,
+                        keywords = keywords
+                    )
+                    val targetId = when (decision) {
+                        is MatchDecision.ClickToggle -> decision.targetNodeId
+                        is MatchDecision.AlreadyInTargetState -> {
+                            val alt = AccessibilityNodeMatcher.matchQuickSettingsTile(
+                                root = snapshot,
+                                desiredEnabled = false,
+                                keywords = keywords
+                            )
+                            (alt as? MatchDecision.ClickToggle)?.targetNodeId
+                        }
+                        else -> null
                     }
-                    else -> null
+                    if (targetId != null) {
+                        val node = nodeMap[targetId]
+                        if (node != null && clickNodeOrParent(node)) {
+                            return true
+                        }
+                    }
                 }
-                if (targetId != null) {
-                    val node = nodeMap[targetId]
-                    if (node != null && clickNodeOrParent(node)) {
-                        return true
-                    }
+                delay(280L)
+            }
+
+            when (step) {
+                0 -> {
+                    performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                    delay(550L)
+                }
+
+                1 -> {
+                    logInfo("QS 次ページへ左スワイプしてインターネットタイルを探索 (lockScreen=$isLockScreen)")
+                    performSwipe(0.85f, 0.32f, 0.15f, 0.32f, 260L)
+                    delay(550L)
                 }
             }
-            if (retryExpandOnMiss && !retried) {
-                retried = true
-                performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-                delay(650L)
-            } else {
-                delay(300L)
-            }
+            step++
         }
         return false
+    }
+
+    private fun logQuickSettingsDiagnostics(reason: String): String {
+        val roots = collectCandidateRoots()
+        if (roots.isEmpty()) {
+            val msg = "ウィンドウ取得0件（ロック画面のOS制限で読み取り不可の可能性）"
+            logWarn("$reason: $msg")
+            return msg
+        }
+        val labels = LinkedHashSet<String>()
+        for (rootInfo in roots) {
+            val snapshot = captureSnapshot(rootInfo, AtomicInteger(1), HashMap())
+            labels += AccessibilityNodeMatcher.extractVisibleLabels(snapshot, limit = 20)
+        }
+        val preview = labels.take(15).joinToString(", ")
+        val summary = "win=${roots.size}, 検出=[${preview.ifEmpty { "なし" }}]"
+        logWarn("$reason: $summary")
+        return summary
+    }
+
+    private suspend fun performSwipe(
+        startXRatio: Float,
+        startYRatio: Float,
+        endXRatio: Float,
+        endYRatio: Float,
+        durationMs: Long
+    ): Boolean {
+        val metrics = resources.displayMetrics
+        val w = metrics.widthPixels.toFloat().coerceAtLeast(100f)
+        val h = metrics.heightPixels.toFloat().coerceAtLeast(100f)
+
+        val path = Path().apply {
+            moveTo(w * startXRatio, h * startYRatio)
+            lineTo(w * endXRatio, h * endYRatio)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val deferred = CompletableDeferred<Boolean>()
+        val dispatched = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    if (!deferred.isCompleted) deferred.complete(true)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    if (!deferred.isCompleted) deferred.complete(false)
+                }
+            },
+            null
+        )
+        if (!dispatched) return false
+        return withTimeoutOrNull(durationMs + 1500L) { deferred.await() } ?: false
+    }
+
+    private fun logInfo(msg: String) {
+        (application as? BTAutoTetherApp)?.logs?.info(TAG, msg)
+    }
+
+    private fun logWarn(msg: String) {
+        (application as? BTAutoTetherApp)?.logs?.warn(TAG, msg)
     }
 
     private fun clickDoneButtonIfPresent(): Boolean {

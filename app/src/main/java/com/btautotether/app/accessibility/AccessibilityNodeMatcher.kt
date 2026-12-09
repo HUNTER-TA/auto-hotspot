@@ -47,6 +47,7 @@ object AccessibilityNodeMatcher {
         "Wi-Fi hotspot",
         "アクセスポイントを使用",
         "アクセスポイント",
+        "ホットスポット",
         "Hotspot"
     )
 
@@ -187,6 +188,8 @@ object AccessibilityNodeMatcher {
 
     /**
      * クイック設定パネル（Quick Settings）のタイル探索ロジック。
+     * Pixel (Android 14〜16) の QSTileViewImpl は「親コンテナが clickable で、子 TextView にラベルがある」
+     * 構造のため、親タイルコンテナ単位で最深一致を優先して状態判定・クリック対象を特定する。
      */
     fun matchQuickSettingsTile(
         root: UiNodeSnapshot,
@@ -194,19 +197,72 @@ object AccessibilityNodeMatcher {
         keywords: List<String>,
         excludedKeywords: List<String> = emptyList()
     ): MatchDecision {
+        // 1. 優先キーワード順に「キーワードをサブツリーに含む最も深いクリック可能タイルコンテナ」を探す
+        for (keyword in keywords) {
+            val tileContainer = findDeepestClickableContainingKeyword(root, keyword, excludedKeywords)
+            if (tileContainer != null) {
+                val currentState = inferTileStateDeep(tileContainer)
+                if (currentState != null && currentState == desiredEnabled) {
+                    return MatchDecision.AlreadyInTargetState(keyword)
+                }
+                return MatchDecision.ClickToggle(tileContainer.nodeId, keyword)
+            }
+        }
+
+        // 2. フォールバック: クリック属性を持たないテキストノード（clickNodeOrParentで親をタップ）
         val candidates = mutableListOf<Pair<UiNodeSnapshot, String>>()
         collectMatchingNodes(root, keywords, excludedKeywords, candidates)
-
-        val best = candidates.firstOrNull { (node, _) -> node.isClickable && node.isEnabled }
-            ?: candidates.firstOrNull { (node, _) -> node.isEnabled }
+        val best = candidates.firstOrNull { (node, _) -> node.isEnabled }
             ?: return MatchDecision.NotFound
 
         val (node, label) = best
-        val currentState = inferTileState(node)
+        val currentState = inferTileStateDeep(node)
         if (currentState != null && currentState == desiredEnabled) {
             return MatchDecision.AlreadyInTargetState(label)
         }
         return MatchDecision.ClickToggle(node.nodeId, label)
+    }
+
+    /**
+     * デバッグ・診断ログ用: 画面内の可視ラベル（テキスト / contentDescription）を重複除去して抽出する。
+     */
+    fun extractVisibleLabels(root: UiNodeSnapshot, limit: Int = 25): List<String> {
+        val seen = LinkedHashSet<String>()
+        fun walk(node: UiNodeSnapshot) {
+            if (seen.size >= limit) return
+            node.combinedLabels().forEach { label ->
+                val clean = label.replace("\n", " ").trim()
+                if (clean.isNotEmpty() && clean.length <= 40 && seen.size < limit) {
+                    seen += clean
+                }
+            }
+            node.children.forEach(::walk)
+        }
+        walk(root)
+        return seen.toList()
+    }
+
+    fun inferTileStateDeep(node: UiNodeSnapshot): Boolean? {
+        inferTileState(node)?.let { return it }
+        // 子ノード（Pixel QSタイルのサブテキスト「オン」「オフ」等）から状態を推定
+        val childLabels = mutableListOf<String>()
+        fun walk(n: UiNodeSnapshot) {
+            n.combinedLabels().forEach { childLabels += it }
+            n.children.forEach(::walk)
+        }
+        walk(node)
+        val joined = childLabels.joinToString(" ").lowercase()
+        val hasOff = OFF_STATE_TOKENS.any { token ->
+            Regex("(^|\\s|,|、|\\.|。)${Regex.escape(token)}($|\\s|,|、|\\.|。)").containsMatchIn(joined) ||
+                joined == token
+        }
+        val hasOn = ON_STATE_TOKENS.any { token ->
+            Regex("(^|\\s|,|、|\\.|。)${Regex.escape(token)}($|\\s|,|、|\\.|。)").containsMatchIn(joined) ||
+                joined == token
+        }
+        if (hasOff && !hasOn) return false
+        if (hasOn && !hasOff) return true
+        return null
     }
 
     fun inferTileState(node: UiNodeSnapshot): Boolean? {
