@@ -81,9 +81,13 @@
 
 ## ローカルビルド（Docker）
 
-JDK や Android SDK をホスト環境へ入れず、Docker でユニットテスト・Lint・APK ビルドまで完結できます。
+JDK や Android SDK をホスト環境へ入れず、共通ビルダーイメージ（`ghcr.io/hunter-ta/android-builder:sdk35`）でユニットテスト・Lint・APK ビルドまで完結できます。
 
 ```bash
+# 統一 CLI（導入済み環境）
+android-dev build debug
+
+# またはスタンドアロンラッパー
 ./scripts/build-apk.sh debug
 ```
 
@@ -91,7 +95,16 @@ JDK や Android SDK をホスト環境へ入れず、Docker でユニットテ�
 
 ---
 
+## アプリ内アップデートと権限について
+
+「診断・ログ」タブの **アプリ更新** カードから GitHub Releases の最新バージョンを確認・ダウンロード・インストールできます。
+
+- **通信の透明性（`INTERNET` 権限）**: ユーザーが「アップデートを確認」や「ダウンロード＆更新」をタップしたときのみ GitHub Releases API へ HTTPS 通信を行います（バックグラウンドでの自動ポーリングやデータ送信は一切行いません）。
+- **整合性検証（`REQUEST_INSTALL_PACKAGES` 権限）**: ダウンロードした APK は同リリースの `SHA256SUMS.txt` と SHA-256 照合した上で OS 標準インストーラへ渡します。
+
+---
+
 ## GitHub Actions CI / Release
 
-- **CI (`.github/workflows/ci.yml`)**: `main` への push / PR ごとにユニットテスト・Lint・Debug APK ビルドを自動実行します。
-- **Release (`.github/workflows/release.yml`)**: `v1.0.0` などのタグを push するとテスト・Lint 通過後に APK と `SHA256SUMS.txt` を添付した GitHub Release を自動公開します（`./scripts/generate-keystore.sh` で作成した鍵を GitHub Secrets に登録すると署名付き Release APK を生成、未登録時は Debug 署名へ自動フォールバック）。
+- **CI (`.github/workflows/ci.yml`)**: `HUNTER-TA/android-devkit` の共通 Reusable Workflow 経由でユニットテスト・Lint・Debug APK ビルドを自動実行します。
+- **Release (`.github/workflows/release.yml`)**: `v1.0.0` などのタグを push するとテスト・Lint 通過後に APK と `SHA256SUMS.txt` を添付した GitHub Release を自動公開します（`android-dev keystore create/sync` で GitHub Secrets を設定すると署名付き Release APK を生成）。

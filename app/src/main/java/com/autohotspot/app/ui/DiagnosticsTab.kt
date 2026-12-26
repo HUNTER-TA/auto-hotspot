@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.sp
 import com.autohotspot.app.BuildConfig
 import com.autohotspot.app.data.LogEntry
 import com.autohotspot.app.domain.EnvironmentCapabilities
+import io.github.hunterta.updater.UpdateConfig
+import io.github.hunterta.updater.ui.UpdateSectionCard
+import io.github.hunterta.updater.ui.rememberAppUpdateController
 
 @Composable
 fun DiagnosticsTab(
@@ -55,6 +58,16 @@ fun DiagnosticsTab(
     onClearLogs: () -> Unit
 ) {
     val scrollState = rememberScrollState()
+    val updateController = rememberAppUpdateController(
+        config = UpdateConfig(
+            owner = "HUNTER-TA",
+            repo = "auto-hotspot",
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            apkAssetPrefix = "auto-hotspot",
+            isPrivateRepo = false
+        )
+    )
 
     Column(
         modifier = Modifier
@@ -162,7 +175,9 @@ fun DiagnosticsTab(
             }
         }
 
-        // アプリ情報（バージョン確認カード）
+        // アプリ情報・アプリ内アップデートカード
+        UpdateSectionCard(controller = updateController)
+
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(

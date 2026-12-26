@@ -100,11 +100,12 @@ auto-hotspot/
 
 ### ローカル（Docker 経由・推奨）
 ```bash
-# ユニットテスト + Android Lint + Debug APK ビルド
-./scripts/build-apk.sh debug
+# 統一 CLI（推奨）
+android-dev build debug
+android-dev build release
 
-# Release ビルド（環境変数 ANDROID_KEYSTORE_* 設定時）
-./scripts/build-apk.sh release
+# スタンドアロン（android-dev 未導入環境でも共通 GHCR イメージで実行可）
+./scripts/build-apk.sh debug
 ```
 
 ### ローカル（JDK 17 + Android SDK 35 が導入済みの環境）
@@ -123,10 +124,7 @@ auto-hotspot/
 
 ## 5. GitHub Actions CI / Release 運用規則
 
-- **CI (`.github/workflows/ci.yml`)**: `main` への push および PR で自動実行（`testDebugUnitTest` -> `lintDebug` -> `assembleDebug`）。
-- **Release (`.github/workflows/release.yml`)**:
-  - `vX.Y.Z` 形式のタグ push または `workflow_dispatch` で起動。
-  - `testDebugUnitTest` と `lintDebug` が成功した場合のみ APK をビルドして GitHub Releases へ公開する。
-  - タグ `v1.2.3` から `APP_VERSION_NAME=1.2.3`、`APP_VERSION_CODE=10203` を自動算出。
-  - Repository Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) が登録されていれば Release 署名 APK を生成。未設定時は Debug APK へフォールバックする。
-  - **禁止事項**: `.jks` / `.keystore` ファイルやパスワードを絶対にリポジトリへコミットしないこと。
+- **CI (`.github/workflows/ci.yml`)**: `HUNTER-TA/android-devkit` の Reusable Workflow (`reusable-android-ci.yml@v1`) を呼び出し、`main` への push / PR で自動実行。
+- **Release (`.github/workflows/release.yml`)**: `HUNTER-TA/android-devkit` の Reusable Workflow (`reusable-android-release.yml@v1`) を呼び出し、`vX.Y.Z` タグ push または `workflow_dispatch` で GitHub Releases へ自動公開。
+- **アプリ内アップデート**: 共通ライブラリ `io.github.hunter-ta:android-updater` により、ユーザーが「診断・ログ」タブから手動確認した時のみ GitHub Releases API へ通信し、`SHA256SUMS.txt` で整合性検証のうえ OS 標準インストーラへ渡す（常時ポーリング禁止）。
+- **禁止事項**: `.jks` / `.keystore` ファイルやパスワードを絶対にリポジトリへコミットしないこと。共通規約は [`/home/hunter/git/android_apps/AGENTS.md`](/home/hunter/git/android_apps/AGENTS.md) を参照。

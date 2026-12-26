@@ -17,6 +17,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url = uri("https://hunter-ta.github.io/android-devkit/maven") }
     }
 }
 
