@@ -13,7 +13,7 @@ composeBom = "2024.12.01"
 
 shizuku = "13.1.5"
 junit = "4.13.2"
-huntertaUpdater = "1.0.0"
+androidUpdater = "2.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -33,7 +33,7 @@ androidx-compose-material-icons-extended = { group = "androidx.compose.material"
 
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
-hunterta-android-updater = { group = "io.github.hunter-ta", name = "android-updater", version.ref = "huntertaUpdater" }
+android-updater = { group = "io.github.hunter-ta", name = "android-updater", version.ref = "androidUpdater" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

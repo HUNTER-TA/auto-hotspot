@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.sp
 import com.autohotspot.app.BuildConfig
 import com.autohotspot.app.data.LogEntry
 import com.autohotspot.app.domain.EnvironmentCapabilities
-import io.github.hunterta.updater.UpdateConfig
-import io.github.hunterta.updater.ui.UpdateSectionCard
-import io.github.hunterta.updater.ui.rememberAppUpdateController
+import dev.androiddevkit.updater.UpdateConfig
+import dev.androiddevkit.updater.ui.UpdateSectionCard
+import dev.androiddevkit.updater.ui.rememberAppUpdateController
 
 @Composable
 fun DiagnosticsTab(

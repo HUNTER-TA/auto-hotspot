@@ -114,7 +114,7 @@ dependencies {
     implementation(libs.shizuku.provider)
 
     // 共通アプリ内アップデータ (GitHub Releases + SHA-256検証)
-    implementation(libs.hunterta.android.updater)
+    implementation(libs.android.updater)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
