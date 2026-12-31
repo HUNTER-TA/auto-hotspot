@@ -13,6 +13,8 @@ val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotB
 val envKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
 val envKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
 val envKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val envSignDebugWithRelease =
+    System.getenv("ANDROID_SIGN_DEBUG_WITH_RELEASE")?.equals("true", ignoreCase = true) == true
 val hasReleaseSigning = envKeystorePath != null &&
     File(envKeystorePath).isFile &&
     envKeystorePassword != null &&
@@ -59,6 +61,9 @@ android {
         debug {
             applicationIdSuffix = ""
             isDebuggable = true
+            if (hasReleaseSigning && envSignDebugWithRelease) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
